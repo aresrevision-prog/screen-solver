@@ -176,10 +176,14 @@ async function findModels(key) {
     .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
     .map(m => m.name.replace(/^models\//, ''))
     .filter(m => /flash/i.test(m) && !/(tts|image|audio|live|embedding|thinking|robotics)/i.test(m));
-  const rank = m => /flash-lite/i.test(m) ? 0 : /^gemini-3.*flash/i.test(m) ? 1 :
-    /^gemini-2\.5-flash/i.test(m) ? 2 : /^gemini-2\.0-flash/i.test(m) ? 3 : 4;
+  // Google has retired Gemini 2.5 Flash-Lite for new users and recommends
+  // Gemini 3.5 Flash-Lite. Try that model first even if ListModels omits it.
+  const preferred = 'gemini-3.5-flash-lite';
+  const rank = m => m === preferred ? 0 : /^gemini-3.*flash-lite/i.test(m) ? 1 :
+    /^gemini-3.*flash/i.test(m) ? 2 : /flash-lite/i.test(m) ? 3 :
+    /^gemini-2\.5-flash/i.test(m) ? 4 : /^gemini-2\.0-flash/i.test(m) ? 5 : 6;
+  if (!models.includes(preferred)) models.push(preferred);
   models.sort((a,b) => rank(a)-rank(b) || a.localeCompare(b));
-  if (!models.length) throw new Error('Google returned no Gemini Flash models that support generateContent for this key.');
   return models;
 }
 
