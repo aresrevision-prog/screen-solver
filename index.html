@@ -111,7 +111,12 @@ function grab() {
   return true;
 }
 
-$('whole').onclick = () => { const data = fastImageData(); if (data) solve(data); };
+$('whole').onclick = () => {
+  if (!stream) { setStatus('Click Share screen and select the Krillion tab first.', true); return; }
+  const data = fastImageData();
+  if (data) solve(data);
+  else setStatus('Could not capture the question area. Try sharing the Krillion tab again.', true);
+};
 
 // Prompt crop is automatic; no manual selection or tab switching required.
 
@@ -308,7 +313,7 @@ function getQuestionArea() {
   } catch {}
   // Default crop for Krillion's centered prompt panel in a shared browser tab.
   // Users can play without selecting an area or switching back to the helper tab.
-  return { x: 0.28, y: 0.32, w: 0.44, h: 0.25 };
+  return { x: 0.25, y: 0.25, w: 0.50, h: 0.32 };
 }
 function thumb() {
   if (!vid.videoWidth) return null;
@@ -336,10 +341,15 @@ function fastImageData() {
   return c.toDataURL('image/jpeg', 0.62).split(',')[1];
 }
 function autoSolve() {
-  if (!vid.videoWidth || solving) return;
+  if (solving) return;
+  if (!stream || !vid.videoWidth || !vid.videoHeight) {
+    setStatus('Screen capture is not ready yet. Click Share screen and select the Krillion tab.', true);
+    return;
+  }
   lastSolve = Date.now();
   const b64 = fastImageData();
   if (b64) solve(b64);
+  else setStatus('Could not capture the question area. Stop sharing and share the Krillion tab again.', true);
 }
 function rebase() { setTimeout(() => { base = prev = thumb(); }, 500); }
 // Poll quickly and require only a short stable frame window; 2s polling + 10s cooldown
