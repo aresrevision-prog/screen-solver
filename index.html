@@ -218,7 +218,7 @@ async function solve(b64) {
   try {
     const prompt = (mode === 'general'
       ? 'Read the screenshot and answer the visible question accurately. Give the answer first, then one short reason. Follow every restriction; do not invent facts.'
-      : 'Before answering, determine whether the crop contains an active readable Krillion question. If it is a result screen (including NO CATCH), loading screen, menu, or no readable question, reply exactly WAITING_FOR_QUESTION. Otherwise give up to THREE factually correct, less-obvious answers ranked by likely rarity. Avoid common obvious answers, but exact fit and acceptance matter more than obscurity. Follow every visible restriction. Do not invent or stretch answers. Output answers only, one per line, no explanations. If no defensible rare answer exists, reply exactly: No confident rare valid answer. Krillion hidden accepted answers and rarity scores are unavailable, so rarity is an estimate.') +
+      : 'Inspect the entire shared game screen, locate the active Krillion question wherever it appears, and read its wording and restrictions. Only reply WAITING_FOR_QUESTION if the screen clearly shows a results/menu/loading screen or genuinely has no active question. Otherwise give up to THREE factually correct, less-obvious answers ranked by likely rarity. Avoid common obvious answers, but exact fit and acceptance matter more than obscurity. Follow every visible restriction. Do not invent or stretch answers. Output answers only, one per line, no explanations. If no defensible rare answer exists, reply exactly: No confident rare valid answer. Krillion hidden accepted answers and rarity scores are unavailable, so rarity is an estimate.') +
       (note() ? '\\nExtra instruction: ' + note() : '');
 
     let models = [];
@@ -313,7 +313,7 @@ function getQuestionArea() {
   } catch {}
   // Default crop for Krillion's centered prompt panel in a shared browser tab.
   // Users can play without selecting an area or switching back to the helper tab.
-  return { x: 0.25, y: 0.25, w: 0.50, h: 0.32 };
+  return { x: 0.04, y: 0.04, w: 0.92, h: 0.90 };
 }
 function thumb() {
   if (!vid.videoWidth) return null;
@@ -334,11 +334,11 @@ function fastImageData() {
   const sw = vid.videoWidth, sh = vid.videoHeight;
   const sx = Math.round(sw * area.x), sy = Math.round(sh * area.y);
   const cw = Math.round(sw * area.w), ch = Math.round(sh * area.h);
-  const maxW = 800, scale = Math.min(1, maxW / cw);
+  const maxW = 1280, scale = Math.min(1, maxW / cw);
   const w = Math.round(cw * scale), h = Math.round(ch * scale);
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   c.getContext('2d', { alpha: false }).drawImage(vid, sx, sy, cw, ch, 0, 0, w, h);
-  return c.toDataURL('image/jpeg', 0.62).split(',')[1];
+  return c.toDataURL('image/jpeg', 0.82).split(',')[1];
 }
 function autoSolve() {
   if (solving) return;
@@ -358,7 +358,7 @@ setInterval(() => {
   if (!auto || !stream || solving) return;
   const t = thumb(); if (!t) return;
   if (!base) { base = prev = t; return; }
-  const changed = diff(t, base) > 1.15, settled = diff(t, prev) < 0.8;
+  const changed = diff(t, base) > 1.8, settled = diff(t, prev) < 1.2;
   prev = t;
   if (changed && settled && Date.now() - lastSolve > 500) autoSolve();
 }, 100);
