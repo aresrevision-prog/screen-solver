@@ -146,7 +146,7 @@ function explainApiError(status, message) {
   if (status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(m))
     return 'The key works, but its Gemini quota or rate limit has been reached. Check AI Studio → Usage and billing, then wait or use a key with available quota.';
   if (status === 404 || /NOT_FOUND|model.*not found/i.test(m))
-    return 'The selected Gemini model is unavailable for this key. Refresh the app and test the key again to discover available models.';
+    return 'Gemini returned 404: ' + m + '. The app will refresh the model list and try every listed model.';
   if (/AbortError|timed out|TimeoutError/i.test(m))
     return 'Gemini took too long to respond. Try again, or use a faster network/model.';
   if (/Failed to fetch|NetworkError|Load failed/i.test(m))
@@ -239,8 +239,7 @@ async function solve(b64) {
       store.set('models', JSON.stringify(models));
       let lastError = firstError;
       let succeeded = false;
-      for (const candidate of models) {
-        if (candidate === model) continue;
+      for (const candidate of [...models]) {
         try {
           setStatus('Trying available model (' + candidate + ')…');
           answer = await callModel(key, candidate, prompt, b64);
@@ -252,7 +251,10 @@ async function solve(b64) {
           if (e.status !== 404 && !/model.*unavailable|model.*not found/i.test(e.message || '')) throw e;
         }
       }
-      if (!succeeded) throw lastError;
+      if (!succeeded) {
+        const detail = lastError.apiMessage || lastError.message || 'No model returned a usable response.';
+        throw new Error('None of the models listed for this API key accepted generateContent. Google response: ' + detail + ' Open Test API key to refresh the model list; if it still fails, check that this key belongs to a Google AI Studio project with Gemini API access.');
+      }
     }
     store.set('models', JSON.stringify([model, ...models.filter(m => m !== model)]));
     store.set('last', answer);
