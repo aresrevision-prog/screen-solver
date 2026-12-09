@@ -76,7 +76,7 @@ const store = {
 };
 const setStatus = (t, err) => { $('status').textContent = t; $('status').className = err ? 'err' : ''; };
 let solving = false;
-const busy = b => { solving = b; ['whole', 'area'].forEach(id => $(id).disabled = b || !stream); };
+const busy = b => { solving = b; $('whole').disabled = b || !stream; };
 const note = () => $('note').value.trim();
 
 function render(text) {
@@ -116,31 +116,7 @@ function grab() {
 
 $('whole').onclick = () => { const data = fastImageData(); if (data) solve(data); };
 
-// Area select on a frozen frame
-let sx, sy, drag = false, r = null;
-$('area').onclick = () => { if (!grab()) return; if (pip) { pip.close(); } window.focus(); crop.style.display = 'block'; box.style.display = 'none'; };
-const closeCrop = () => { crop.style.display = 'none'; drag = false; };
-const rectOf = e => ({ x: Math.min(sx, e.clientX), y: Math.min(sy, e.clientY), w: Math.abs(e.clientX - sx), h: Math.abs(e.clientY - sy) });
-crop.onpointerdown = e => { sx = e.clientX; sy = e.clientY; drag = true; crop.setPointerCapture(e.pointerId); box.style.display = 'block'; move(e); };
-crop.onpointermove = e => drag && move(e);
-function move(e) { r = rectOf(e); Object.assign(box.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' }); }
-crop.onpointerup = e => {
-  if (!drag) return; r = rectOf(e); closeCrop();
-  if (r.w < 5 || r.h < 5) return setStatus('Cancelled.');
-  // map screen rect -> image pixels (canvas is object-fit: contain)
-  const b = cv.getBoundingClientRect(), s = Math.min(b.width / cv.width, b.height / cv.height);
-  const ox = b.left + (b.width - cv.width * s) / 2, oy = b.top + (b.height - cv.height * s) / 2;
-  let x = (r.x - ox) / s, y = (r.y - oy) / s, w = r.w / s, h = r.h / s;
-  x = Math.max(0, x); y = Math.max(0, y); w = Math.min(w, cv.width - x); h = Math.min(h, cv.height - y);
-  if (w < 2 || h < 2) return setStatus('Cancelled.');
-  store.set('questionArea', JSON.stringify({ x: x / cv.width, y: y / cv.height, w: w / cv.width, h: h / cv.height }));
-  base = prev = null;
-  setStatus('Question area saved. Auto will watch only this box.');
-  const c = document.createElement('canvas'); c.width = w; c.height = h;
-  c.getContext('2d').drawImage(cv, x, y, w, h, 0, 0, w, h);
-  solve(c.toDataURL('image/jpeg', 0.82).split(',')[1]);
-};
-addEventListener('keydown', e => { if (e.key === 'Escape' && crop.style.display === 'block') { closeCrop(); setStatus('Cancelled.'); } });
+// Prompt crop is automatic; no manual selection or tab switching required.
 
 const API = 'https://generativelanguage.googleapis.com/v1beta/models';
 
