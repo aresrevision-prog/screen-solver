@@ -133,6 +133,9 @@ crop.onpointerup = e => {
   let x = (r.x - ox) / s, y = (r.y - oy) / s, w = r.w / s, h = r.h / s;
   x = Math.max(0, x); y = Math.max(0, y); w = Math.min(w, cv.width - x); h = Math.min(h, cv.height - y);
   if (w < 2 || h < 2) return setStatus('Cancelled.');
+  store.set('questionArea', JSON.stringify({ x: x / cv.width, y: y / cv.height, w: w / cv.width, h: h / cv.height }));
+  base = prev = null;
+  setStatus('Question area saved. Auto will watch only this box.');
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   c.getContext('2d').drawImage(cv, x, y, w, h, 0, 0, w, h);
   solve(c.toDataURL('image/jpeg', 0.82).split(',')[1]);
@@ -318,12 +321,19 @@ $('pop').onclick = async () => {
 // Auto mode: watch the screen, solve when it changes and settles
 let auto = false, base = null, prev = null, lastSolve = 0;
 const tc = document.createElement('canvas'); tc.width = 96; tc.height = 54;
+function getQuestionArea() {
+  try {
+    const a = JSON.parse(store.get('questionArea') || 'null');
+    if (a && a.w > 0.02 && a.h > 0.02 && a.x >= 0 && a.y >= 0 && a.x + a.w <= 1 && a.y + a.h <= 1) return a;
+  } catch {}
+  return null;
+}
 function thumb() {
   if (!vid.videoWidth) return null;
-  // Watch only the question panel, not the animated ocean/background.
+  const area = getQuestionArea(); if (!area) return null;
   const x = tc.getContext('2d', { willReadFrequently: true });
-  const sx = Math.round(vid.videoWidth * 0.28), sy = Math.round(vid.videoHeight * 0.31);
-  const sw = Math.round(vid.videoWidth * 0.44), sh = Math.round(vid.videoHeight * 0.25);
+  const sx = Math.round(vid.videoWidth * area.x), sy = Math.round(vid.videoHeight * area.y);
+  const sw = Math.round(vid.videoWidth * area.w), sh = Math.round(vid.videoHeight * area.h);
   x.drawImage(vid, sx, sy, sw, sh, 0, 0, 96, 54);
   const d = x.getImageData(0, 0, 96, 54).data, g = new Uint8Array(96 * 54);
   for (let i = 0; i < g.length; i++) g[i] = (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 3;
@@ -332,15 +342,11 @@ function thumb() {
 const diff = (a, b) => { let t = 0; for (let i = 0; i < a.length; i++) t += Math.abs(a[i] - b[i]); return t / a.length; };
 function fastImageData() {
   if (!vid.videoWidth) return null;
-  // Krillion's prompt sits around the middle of the shared game tab. Crop away
-  // browser/page chrome and most scenery to reduce upload size and model vision time.
+  const area = getQuestionArea();
+  if (!area) { setStatus('Tap Select area and drag around the question box first.', true); return null; }
   const sw = vid.videoWidth, sh = vid.videoHeight;
-  // Tight crop around the central Krillion prompt panel (as shown in the user's
-  // shared-tab layout); ignore browser chrome, scenery, controls and answer field.
-  // Shared-tab capture excludes browser chrome: the prompt panel is higher
-  // in the captured frame than in a full-desktop screenshot.
-  const sx = Math.round(sw * 0.28), sy = Math.round(sh * 0.31);
-  const cw = Math.round(sw * 0.44), ch = Math.round(sh * 0.25);
+  const sx = Math.round(sw * area.x), sy = Math.round(sh * area.y);
+  const cw = Math.round(sw * area.w), ch = Math.round(sh * area.h);
   const maxW = 800, scale = Math.min(1, maxW / cw);
   const w = Math.round(cw * scale), h = Math.round(ch * scale);
   const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -369,8 +375,13 @@ $('auto').onclick = async () => {
   $('auto').textContent = 'Auto: ' + (auto ? 'ON' : 'OFF'); $('auto').className = auto ? 'live' : 'alt';
   if (!auto) return setStatus('Auto off.');
   if (!stream) { await $('share').onclick(); if (!stream) { auto = false; $('auto').textContent = 'Auto: OFF'; $('auto').className = 'alt'; return; } }
-  setStatus('Auto on: solves whenever a new question appears.');
-  base = prev = null; autoSolve();
+  if (!getQuestionArea()) {
+    auto = false; $('auto').textContent = 'Auto: OFF'; $('auto').className = 'alt';
+    setStatus('First tap Select area and drag around the Krillion question box. This one-time setup makes detection accurate.', true);
+    return;
+  }
+  setStatus('Auto on: watching only your selected question box…');
+  base = prev = thumb();
 };
 
 // Krillion suggestions or general screen solving
