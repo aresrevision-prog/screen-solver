@@ -202,9 +202,23 @@ async function callModel(key, model, prompt, b64) {
 
 async function verifyKey(key) {
   const models = await findModels(key);
-  // Test the preferred model only; serially testing several models makes setup slow.
-  await callModel(key, models[0], 'Reply with exactly: OK', null);
-  return models;
+  const failures = [];
+  // A model can appear in a preferred list but still be unavailable to this key.
+  // Verify candidates one by one and select the first model that actually responds.
+  for (const model of models) {
+    try {
+      await callModel(key, model, 'Reply with exactly: OK', null);
+      return [model, ...models.filter(m => m !== model)];
+    } catch (e) {
+      failures.push(model + ': ' + (e.apiMessage || e.message || 'unavailable'));
+      // Only skip model-specific failures. Quota, auth, and network errors affect
+      // the key/request itself, so report them immediately.
+      if (e.status !== 404 && e.status !== 400 && !/model.*unavailable|model.*not found|not supported/i.test(e.message || '')) {
+        throw e;
+      }
+    }
+  }
+  throw new Error('The API key was accepted, but none of the discovered Flash models worked. Tried: ' + failures.join(' | '));
 }
 
 async function solve(b64) {
