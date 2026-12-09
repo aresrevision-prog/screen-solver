@@ -180,9 +180,10 @@ async function findModels(key) {
   // Gemini 3.5 Flash-Lite. Try that model first even if ListModels omits it.
   const preferred = 'gemini-3.5-flash-lite';
   const rank = m => m === preferred ? 0 : /^gemini-3.*flash-lite/i.test(m) ? 1 :
-    /^gemini-3.*flash/i.test(m) ? 2 : /flash-lite/i.test(m) ? 3 :
-    /^gemini-2\.5-flash/i.test(m) ? 4 : /^gemini-2\.0-flash/i.test(m) ? 5 : 6;
-  if (!models.includes(preferred)) models.push(preferred);
+    /^gemini-2\.5.*flash-lite/i.test(m) ? 2 : /^gemini-2\.0.*flash-lite/i.test(m) ? 3 :
+    /^gemini-3.*flash/i.test(m) ? 4 : /^gemini-2\.5-flash/i.test(m) ? 5 :
+    /^gemini-2\.0-flash/i.test(m) ? 6 : 7;
+  // Never invent a model name: only try models Google actually listed for this key.
   models.sort((a,b) => rank(a)-rank(b) || a.localeCompare(b));
   return models;
 }
@@ -192,7 +193,7 @@ async function callModel(key, model, prompt, b64) {
   if (b64) parts.push({ inline_data: { mime_type: 'image/jpeg', data: b64 } });
   const j = await apiJson(`${API}/${encodeURIComponent(model)}:generateContent`, key, {
     contents: [{ parts }],
-    generationConfig: { temperature: 0.15, maxOutputTokens: 420 }
+    generationConfig: { temperature: 0.1, maxOutputTokens: 140 }
   });
   const candidate = j.candidates?.[0];
   const answer = (candidate?.content?.parts || []).map(p => p.text || '').join('').trim();
@@ -232,7 +233,7 @@ async function solve(b64) {
   try {
     const prompt = (mode === 'general'
       ? 'Read the screenshot and answer the visible question accurately. Give the answer first, then one short reason. Follow every restriction; do not invent facts.'
-      : 'Krillion speed mode. Read the visible prompt and its exact restrictions. Respond very briefly in this format: **Best pick:** ONE valid, less-obvious answer. **Why:** one short factual reason. **Backup:** one safer alternative. Accuracy and exact fit matter more than obscurity. Do not assume Minecraft. Never claim to know hidden accepted answers or rarity scores. If uncertain, say so. Aim for an answer usable immediately.') +
+      : 'Krillion speed mode. Read the question and restrictions. Give ONE valid, less-obvious answer first, then at most a 5-word reason. No backup, intro, or claims about hidden accepted answers. If uncertain, say so.') +
       (note() ? '\\nExtra instruction: ' + note() : '');
 
     let models = [];
@@ -299,7 +300,7 @@ $('pop').onclick = async () => {
   if (pip) return pip.close();
   if (!('documentPictureInPicture' in window)) return setStatus('Floating window needs Chrome 116+.', true);
   try {
-    pip = await documentPictureInPicture.requestWindow({ width: 380, height: 480 });
+    pip = await documentPictureInPicture.requestWindow({ width: 320, height: 440 });
     document.querySelectorAll('style').forEach(st => pip.document.head.appendChild(st.cloneNode(true)));
     pip.document.body.appendChild($('main'));
     $('pop').textContent = 'Dock back';
@@ -323,11 +324,16 @@ function thumb() {
 const diff = (a, b) => { let t = 0; for (let i = 0; i < a.length; i++) t += Math.abs(a[i] - b[i]); return t / a.length; };
 function fastImageData() {
   if (!vid.videoWidth) return null;
-  const maxW = 1280, scale = Math.min(1, maxW / vid.videoWidth);
-  const w = Math.round(vid.videoWidth * scale), h = Math.round(vid.videoHeight * scale);
+  // Krillion's prompt sits around the middle of the shared game tab. Crop away
+  // browser/page chrome and most scenery to reduce upload size and model vision time.
+  const sw = vid.videoWidth, sh = vid.videoHeight;
+  const sx = Math.round(sw * 0.11), sy = Math.round(sh * 0.22);
+  const cw = Math.round(sw * 0.78), ch = Math.round(sh * 0.60);
+  const maxW = 960, scale = Math.min(1, maxW / cw);
+  const w = Math.round(cw * scale), h = Math.round(ch * scale);
   const c = document.createElement('canvas'); c.width = w; c.height = h;
-  c.getContext('2d', { alpha: false }).drawImage(vid, 0, 0, w, h);
-  return c.toDataURL('image/jpeg', 0.70).split(',')[1];
+  c.getContext('2d', { alpha: false }).drawImage(vid, sx, sy, cw, ch, 0, 0, w, h);
+  return c.toDataURL('image/jpeg', 0.62).split(',')[1];
 }
 function autoSolve() {
   if (!vid.videoWidth || solving) return;
