@@ -236,12 +236,12 @@ $('auto').onclick = async () => {
   base = prev = null; autoSolve();
 };
 
-// Mode: solve or mark
+// Krillion suggestions or general screen solving
 let mode = store.get('mode') === 'general' ? 'general' : 'krillion';
 function setMode(m) {
   mode = m; store.set('mode', m);
   $('mSolve').className = m === 'krillion' ? '' : 'alt'; $('mMark').className = m === 'general' ? '' : 'alt';
-  $('whole').textContent = m === 'mark' ? 'Mark screen' : 'Solve screen';
+  $('whole').textContent = m === 'krillion' ? 'Suggest answer' : 'Solve screen';
 }
 $('mSolve').onclick = () => setMode('krillion');
 $('mMark').onclick = () => setMode('general');
