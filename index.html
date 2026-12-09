@@ -167,10 +167,10 @@ async function findModels(key) {
   const j = await apiJson(`${API}?pageSize=100`, key);
   const models = (j.models || [])
     .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
-    .map(m => m.name.replace(/^models\\//, ''))
+    .map(m => m.name.replace(/^models\//, ''))
     .filter(m => /flash/i.test(m) && !/(tts|image|audio|live|embedding|thinking|robotics)/i.test(m));
   const rank = m => /^gemini-3.*flash/i.test(m) ? 0 :
-    /^gemini-2\\.5-flash/i.test(m) ? 1 : /^gemini-2\\.0-flash/i.test(m) ? 2 : 3;
+    /^gemini-2\.5-flash/i.test(m) ? 1 : /^gemini-2\.0-flash/i.test(m) ? 2 : 3;
   models.sort((a,b) => rank(a)-rank(b) || a.localeCompare(b));
   if (!models.length) throw new Error('Google returned no Gemini Flash models that support generateContent for this key.');
   return models;
