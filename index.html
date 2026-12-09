@@ -236,7 +236,7 @@ async function solve(b64) {
   try {
     const prompt = (mode === 'general'
       ? 'Read the screenshot and answer the visible question accurately. Give the answer first, then one short reason. Follow every restriction; do not invent facts.'
-      : 'Krillion answer mode. Read ONLY the question text and its visible restrictions in this cropped image. Return up to THREE distinct answers, but ONLY if each is a genuinely plausible, direct fit for the exact question. Put the strongest valid answer first. Do not include explanations, unrelated ideas, guesses, invented facts, or answers that violate a restriction. If fewer than three fit, give fewer. If none can be supported confidently, reply exactly: No confident valid answer.') +
+      : 'KRILLION RARE-ANSWER MODE. Read ONLY the question and its visible restrictions. The game rewards uncommon/rare accepted answers, so do NOT give the obvious, popular, generic, or most common response. Think of several specific, lesser-known but factually correct candidates, then rank them by likely rarity while keeping exact fit and validity as the top requirement. Return up to THREE concise candidate answers, rarest-looking first. Every answer must directly satisfy the wording and all restrictions; never invent a term or stretch the category just to sound rare. Do not add explanations, caveats, or common backup answers. If only one or two genuinely good uncommon candidates exist, return only those. If none is defensible, reply exactly: No confident rare valid answer. You do not have access to Krillion\'s hidden accepted-answer or rarity database, so estimate rarity from general knowledge and do not claim a guaranteed score.') +
       (note() ? '\\nExtra instruction: ' + note() : '');
 
     let models = [];
