@@ -24,7 +24,8 @@
   #out { background: #1d2028; border: 1px solid #343b49; border-radius: 8px; padding: 12px; word-wrap: break-word; max-height: 112px; overflow-y: auto; font-size: 16px; font-weight: 650; }
   #answerLabel { font-size: 11px; letter-spacing: .12em; }
   #main { min-height: 100vh; }
-  #out:empty { display: none; }
+  #out:empty { display: block; min-height: 48px; }
+  #out:empty::before { content: "Waiting for a new Krillion question…"; color: #737d90; font-size: 12px; font-weight: 400; }
   code { background: #2a2e38; padding: 1px 4px; border-radius: 4px; }
   details { margin-top: 14px; color: #9aa3b5; }
   details input { margin: 6px 0; }
@@ -319,7 +320,11 @@ let auto = false, base = null, prev = null, lastSolve = 0;
 const tc = document.createElement('canvas'); tc.width = 96; tc.height = 54;
 function thumb() {
   if (!vid.videoWidth) return null;
-  const x = tc.getContext('2d', { willReadFrequently: true }); x.drawImage(vid, 0, 0, 96, 54);
+  // Watch only the question panel, not the animated ocean/background.
+  const x = tc.getContext('2d', { willReadFrequently: true });
+  const sx = Math.round(vid.videoWidth * 0.28), sy = Math.round(vid.videoHeight * 0.31);
+  const sw = Math.round(vid.videoWidth * 0.44), sh = Math.round(vid.videoHeight * 0.25);
+  x.drawImage(vid, sx, sy, sw, sh, 0, 0, 96, 54);
   const d = x.getImageData(0, 0, 96, 54).data, g = new Uint8Array(96 * 54);
   for (let i = 0; i < g.length; i++) g[i] = (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 3;
   return g;
@@ -332,8 +337,10 @@ function fastImageData() {
   const sw = vid.videoWidth, sh = vid.videoHeight;
   // Tight crop around the central Krillion prompt panel (as shown in the user's
   // shared-tab layout); ignore browser chrome, scenery, controls and answer field.
-  const sx = Math.round(sw * 0.26), sy = Math.round(sh * 0.43);
-  const cw = Math.round(sw * 0.48), ch = Math.round(sh * 0.24);
+  // Shared-tab capture excludes browser chrome: the prompt panel is higher
+  // in the captured frame than in a full-desktop screenshot.
+  const sx = Math.round(sw * 0.28), sy = Math.round(sh * 0.31);
+  const cw = Math.round(sw * 0.44), ch = Math.round(sh * 0.25);
   const maxW = 800, scale = Math.min(1, maxW / cw);
   const w = Math.round(cw * scale), h = Math.round(ch * scale);
   const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -353,7 +360,7 @@ setInterval(() => {
   if (!auto || !stream || solving) return;
   const t = thumb(); if (!t) return;
   if (!base) { base = prev = t; return; }
-  const changed = diff(t, base) > 2.2, settled = diff(t, prev) < 1.5;
+  const changed = diff(t, base) > 1.15, settled = diff(t, prev) < 0.8;
   prev = t;
   if (changed && settled && Date.now() - lastSolve > 500) autoSolve();
 }, 100);
