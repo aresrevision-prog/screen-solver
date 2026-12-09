@@ -289,8 +289,8 @@ setInterval(() => {
   if (!base) { base = prev = t; return; }
   const changed = diff(t, base) > 2.2, settled = diff(t, prev) < 1.5;
   prev = t;
-  if (changed && settled && Date.now() - lastSolve > 900) autoSolve();
-}, 250);
+  if (changed && settled && Date.now() - lastSolve > 500) autoSolve();
+}, 100);
 $('auto').onclick = async () => {
   auto = !auto;
   $('auto').textContent = 'Auto: ' + (auto ? 'ON' : 'OFF'); $('auto').className = auto ? 'live' : 'alt';
