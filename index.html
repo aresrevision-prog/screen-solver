@@ -103,7 +103,7 @@ $('share').onclick = async () => {
       setStatus('Screen sharing stopped.');
     };
     $('share').textContent = 'Stop sharing'; $('share').className = 'live'; busy(false);
-    setStatus('Screen shared. Switch to Krillion; return here or use Float on top. Turn Auto on to detect new prompts.');
+    setStatus('Screen shared. Click Float on top, switch to Krillion once, then use the floating helper. No area selection needed.');
   } catch { setStatus('Screen share cancelled.', true); }
 };
 
@@ -114,7 +114,7 @@ function grab() {
   return true;
 }
 
-$('whole').onclick = () => { if (!grab()) return; solve(cv.toDataURL('image/jpeg', 0.82).split(',')[1]); };
+$('whole').onclick = () => { const data = fastImageData(); if (data) solve(data); };
 
 // Area select on a frozen frame
 let sx, sy, drag = false, r = null;
@@ -333,7 +333,9 @@ function getQuestionArea() {
     const a = JSON.parse(store.get('questionArea') || 'null');
     if (a && a.w > 0.02 && a.h > 0.02 && a.x >= 0 && a.y >= 0 && a.x + a.w <= 1 && a.y + a.h <= 1) return a;
   } catch {}
-  return null;
+  // Default crop for Krillion's centered prompt panel in a shared browser tab.
+  // Users can play without selecting an area or switching back to the helper tab.
+  return { x: 0.28, y: 0.32, w: 0.44, h: 0.25 };
 }
 function thumb() {
   if (!vid.videoWidth) return null;
@@ -350,7 +352,7 @@ const diff = (a, b) => { let t = 0; for (let i = 0; i < a.length; i++) t += Math
 function fastImageData() {
   if (!vid.videoWidth) return null;
   const area = getQuestionArea();
-  if (!area) { setStatus('Tap Select area and drag around the question box first.', true); return null; }
+  if (!area) { setStatus('Could not read the screen crop.', true); return null; }
   const sw = vid.videoWidth, sh = vid.videoHeight;
   const sx = Math.round(sw * area.x), sy = Math.round(sh * area.y);
   const cw = Math.round(sw * area.w), ch = Math.round(sh * area.h);
@@ -382,12 +384,7 @@ $('auto').onclick = async () => {
   $('auto').textContent = 'Auto: ' + (auto ? 'ON' : 'OFF'); $('auto').className = auto ? 'live' : 'alt';
   if (!auto) return setStatus('Auto off.');
   if (!stream) { await $('share').onclick(); if (!stream) { auto = false; $('auto').textContent = 'Auto: OFF'; $('auto').className = 'alt'; return; } }
-  if (!getQuestionArea()) {
-    auto = false; $('auto').textContent = 'Auto: OFF'; $('auto').className = 'alt';
-    setStatus('First tap Select area and drag around the Krillion question box. This one-time setup makes detection accurate.', true);
-    return;
-  }
-  setStatus('Auto on: checking the selected question box now, then watching for changes…');
+  setStatus('Auto on: checking the Krillion question box now, then watching for new prompts…');
   base = prev = thumb();
   autoSolve();
 };
