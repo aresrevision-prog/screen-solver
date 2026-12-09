@@ -159,7 +159,7 @@ async function apiJson(url, key, body) {
     method: body ? 'POST' : 'GET',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
     ...(body ? { body: JSON.stringify(body) } : {}),
-    signal: AbortSignal.timeout(12000)
+    signal: AbortSignal.timeout(8000)
   });
   const j = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -198,17 +198,9 @@ async function callModel(key, model, prompt, b64) {
 
 async function verifyKey(key) {
   const models = await findModels(key);
-  let last;
-  for (const model of models.slice(0, 3)) {
-    try {
-      await callModel(key, model, 'Reply with exactly: OK', null);
-      return models;
-    } catch (e) {
-      last = e;
-      if (e.status === 400 || e.status === 403 || e.status === 429) throw e;
-    }
-  }
-  throw last || new Error('No Gemini model passed the connection test.');
+  // Test the preferred model only; serially testing several models makes setup slow.
+  await callModel(key, models[0], 'Reply with exactly: OK', null);
+  return models;
 }
 
 async function solve(b64) {
@@ -224,20 +216,26 @@ async function solve(b64) {
     try { models = await findModels(key); store.set('models', JSON.stringify(models)); }
     catch (e) { setStatus(e.message, true); busy(false); return; }
   }
-  let lastErr;
-  for (const m of models) {
-    try {
-      const text = await callModel(key, m, prompt, b64);
-      store.set('last', text); render(text); setStatus(auto ? 'Done. Watching for the next question…' : 'Done.'); busy(false); if (auto) rebase();
-      return;
-    } catch (e) {
-      lastErr = e;
-      if (e.status === 400 && /rejected this API key|blocked this key/i.test(e.message)) break;
-      setStatus('Busy, trying another model…');
+  // Use the fastest available model once. Trying every model sequentially can
+  // burn the whole Krillion countdown, especially when quota/network errors occur.
+  const model = models[0];
+  try {
+    const text = await callModel(key, model, prompt, b64);
+    store.set('last', text); render(text); setStatus(auto ? 'Done. Watching for the next question…' : 'Done.');
+    busy(false);
+    if (auto) {
+      const current = thumb();
+      if (current && base && diff(current, base) > 2.2) {
+        base = prev = current;
+        setTimeout(autoSolve, 250);
+      } else rebase();
     }
+    return;
+  } catch (e) {
+    setStatus(e.message || 'Gemini could not answer. Test your API key and try again.', true);
+    busy(false);
+    if (auto) rebase();
   }
-  setStatus(lastErr?.message || 'Gemini could not answer. Test your API key and try again.', true);
-  busy(false); if (auto) rebase();
 }
 
 // Floating always-on-top window (Document Picture-in-Picture)
@@ -270,11 +268,11 @@ function thumb() {
 const diff = (a, b) => { let t = 0; for (let i = 0; i < a.length; i++) t += Math.abs(a[i] - b[i]); return t / a.length; };
 function fastImageData() {
   if (!vid.videoWidth) return null;
-  const maxW = 1600, scale = Math.min(1, maxW / vid.videoWidth);
+  const maxW = 1280, scale = Math.min(1, maxW / vid.videoWidth);
   const w = Math.round(vid.videoWidth * scale), h = Math.round(vid.videoHeight * scale);
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   c.getContext('2d', { alpha: false }).drawImage(vid, 0, 0, w, h);
-  return c.toDataURL('image/jpeg', 0.78).split(',')[1];
+  return c.toDataURL('image/jpeg', 0.70).split(',')[1];
 }
 function autoSolve() {
   if (!vid.videoWidth || solving) return;
@@ -289,10 +287,10 @@ setInterval(() => {
   if (!auto || !stream || solving) return;
   const t = thumb(); if (!t) return;
   if (!base) { base = prev = t; return; }
-  const changed = diff(t, base) > 4.2, settled = diff(t, prev) < 2.0;
+  const changed = diff(t, base) > 2.2, settled = diff(t, prev) < 1.5;
   prev = t;
-  if (changed && settled && Date.now() - lastSolve > 2500) autoSolve();
-}, 500);
+  if (changed && settled && Date.now() - lastSolve > 900) autoSolve();
+}, 250);
 $('auto').onclick = async () => {
   auto = !auto;
   $('auto').textContent = 'Auto: ' + (auto ? 'ON' : 'OFF'); $('auto').className = auto ? 'live' : 'alt';
