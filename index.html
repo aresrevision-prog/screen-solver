@@ -106,7 +106,7 @@ function grab() {
   return true;
 }
 
-$('whole').onclick = () => { if (!grab()) return; solve(cv.toDataURL('image/png').split(',')[1]); };
+$('whole').onclick = () => { if (!grab()) return; solve(cv.toDataURL('image/jpeg', 0.82).split(',')[1]); };
 
 // Area select on a frozen frame
 let sx, sy, drag = false, r = null;
@@ -127,7 +127,7 @@ crop.onpointerup = e => {
   if (w < 2 || h < 2) return setStatus('Cancelled.');
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   c.getContext('2d').drawImage(cv, x, y, w, h, 0, 0, w, h);
-  solve(c.toDataURL('image/png').split(',')[1]);
+  solve(c.toDataURL('image/jpeg', 0.82).split(',')[1]);
 };
 addEventListener('keydown', e => { if (e.key === 'Escape' && crop.style.display === 'block') { closeCrop(); setStatus('Cancelled.'); } });
 
@@ -178,7 +178,7 @@ async function findModels(key) {
 
 async function callModel(key, model, prompt, b64) {
   const parts = [{ text: prompt }];
-  if (b64) parts.push({ inline_data: { mime_type: 'image/png', data: b64 } });
+  if (b64) parts.push({ inline_data: { mime_type: 'image/jpeg', data: b64 } });
   const j = await apiJson(`${API}/${encodeURIComponent(model)}:generateContent`, key, {
     contents: [{ parts }],
     generationConfig: { temperature: 0.15, maxOutputTokens: 420 }
