@@ -225,9 +225,36 @@ async function solve(b64) {
       store.set('models', JSON.stringify(models));
     }
 
-    const model = models[0];
-    setStatus('Asking Gemini (' + model + ')…');
-    const answer = await callModel(key, model, prompt, b64);
+    let answer;
+    let model = models[0];
+    try {
+      setStatus('Asking Gemini (' + model + ')…');
+      answer = await callModel(key, model, prompt, b64);
+    } catch (firstError) {
+      // Cached model names can become unavailable or differ from the models
+      // enabled for this API key. Refresh the list and try the alternatives.
+      if (firstError.status !== 404 && !/model.*unavailable|model.*not found/i.test(firstError.message || '')) throw firstError;
+      setStatus('Refreshing available Gemini models…');
+      models = await findModels(key);
+      store.set('models', JSON.stringify(models));
+      let lastError = firstError;
+      let succeeded = false;
+      for (const candidate of models) {
+        if (candidate === model) continue;
+        try {
+          setStatus('Trying available model (' + candidate + ')…');
+          answer = await callModel(key, candidate, prompt, b64);
+          model = candidate;
+          succeeded = true;
+          break;
+        } catch (e) {
+          lastError = e;
+          if (e.status !== 404 && !/model.*unavailable|model.*not found/i.test(e.message || '')) throw e;
+        }
+      }
+      if (!succeeded) throw lastError;
+    }
+    store.set('models', JSON.stringify([model, ...models.filter(m => m !== model)]));
     store.set('last', answer);
     render(answer);
     setStatus(auto ? 'Answer ready. Watching for the next question…' : 'Answer ready.');
