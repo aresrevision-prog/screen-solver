@@ -206,23 +206,31 @@ async function verifyKey(key) {
 async function solve(b64) {
   const key = store.get('key');
   if (!key) return showSetup();
-  busy(true); setStatus('Solving…');
-  const prompt = (mode === 'general'
-    ? 'Read the screenshot and answer the visible question accurately. Give the answer first, then one short reason. Follow every restriction; do not invent facts.'
-    : 'Krillion speed mode. Read the visible prompt and its exact restrictions. Respond very briefly in this format: **Best pick:** ONE valid, less-obvious answer. **Why:** one short factual reason. **Backup:** one safer alternative. Accuracy and exact fit matter more than obscurity. Do not assume Minecraft. Never claim to know hidden accepted answers or rarity scores. If uncertain, say so. Aim for an answer usable immediately.') +
-    (note() ? '\nExtra instruction: ' + note() : '');
-  let models = JSON.parse(store.get('models') || '[]');
-  if (!models.length) {
-    try { models = await findModels(key); store.set('models', JSON.stringify(models)); }
-    catch (e) { setStatus(e.message, true); busy(false); return; }
-  }
-  // Use the fastest available model once. Trying every model sequentially can
-  // burn the whole Krillion countdown, especially when quota/network errors occur.
-  const model = models[0];
+  if (solving) return;
+  busy(true);
+  $('out').textContent = '';
+  $('copy').hidden = true;
+  setStatus('Reading screenshot…');
   try {
-    const text = await callModel(key, model, prompt, b64);
-    store.set('last', text); render(text); setStatus(auto ? 'Done. Watching for the next question…' : 'Done.');
-    busy(false);
+    const prompt = (mode === 'general'
+      ? 'Read the screenshot and answer the visible question accurately. Give the answer first, then one short reason. Follow every restriction; do not invent facts.'
+      : 'Krillion speed mode. Read the visible prompt and its exact restrictions. Respond very briefly in this format: **Best pick:** ONE valid, less-obvious answer. **Why:** one short factual reason. **Backup:** one safer alternative. Accuracy and exact fit matter more than obscurity. Do not assume Minecraft. Never claim to know hidden accepted answers or rarity scores. If uncertain, say so. Aim for an answer usable immediately.') +
+      (note() ? '\\nExtra instruction: ' + note() : '');
+
+    let models = [];
+    try { models = JSON.parse(store.get('models') || '[]'); } catch {}
+    if (!Array.isArray(models) || !models.length || typeof models[0] !== 'string') {
+      setStatus('Connecting to Gemini…');
+      models = await findModels(key);
+      store.set('models', JSON.stringify(models));
+    }
+
+    const model = models[0];
+    setStatus('Asking Gemini (' + model + ')…');
+    const answer = await callModel(key, model, prompt, b64);
+    store.set('last', answer);
+    render(answer);
+    setStatus(auto ? 'Answer ready. Watching for the next question…' : 'Answer ready.');
     if (auto) {
       const current = thumb();
       if (current && base && diff(current, base) > 2.2) {
@@ -230,11 +238,11 @@ async function solve(b64) {
         setTimeout(autoSolve, 250);
       } else rebase();
     }
-    return;
   } catch (e) {
-    setStatus(e.message || 'Gemini could not answer. Test your API key and try again.', true);
+    console.error('Krillion solve failed:', e);
+    setStatus(e?.message || 'Gemini did not return an answer. Tap Test API key, then try again.', true);
+  } finally {
     busy(false);
-    if (auto) rebase();
   }
 }
 
