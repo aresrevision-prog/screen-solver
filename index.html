@@ -85,6 +85,10 @@ function render(text) {
 }
 
 $('share').onclick = async () => {
+  if (!navigator.mediaDevices?.getDisplayMedia) {
+    setStatus('Screen capture is not supported here. Open this link in desktop Chrome or Edge, then allow screen sharing.', true);
+    return;
+  }
   if (stream) { stream.getTracks().forEach(t => t.stop()); return; }
   try {
     stream = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: 'monitor' }, audio: false });
@@ -143,6 +147,8 @@ function explainApiError(status, message) {
     return 'The key works, but its Gemini quota or rate limit has been reached. Check AI Studio → Usage and billing, then wait or use a key with available quota.';
   if (status === 404 || /NOT_FOUND|model.*not found/i.test(m))
     return 'The selected Gemini model is unavailable for this key. Refresh the app and test the key again to discover available models.';
+  if (/AbortError|timed out|TimeoutError/i.test(m))
+    return 'Gemini took too long to respond. Try again, or use a faster network/model.';
   if (/Failed to fetch|NetworkError|Load failed/i.test(m))
     return 'The browser could not reach Google Gemini. Check your internet, disable blocking extensions for this site, or try another network.';
   return `Gemini API error (${status || 'network'}): ${m || 'Unknown error'}`;
@@ -152,7 +158,8 @@ async function apiJson(url, key, body) {
   const res = await fetch(url, {
     method: body ? 'POST' : 'GET',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-    ...(body ? { body: JSON.stringify(body) } : {})
+    ...(body ? { body: JSON.stringify(body) } : {}),
+    signal: AbortSignal.timeout(12000)
   });
   const j = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -263,11 +270,11 @@ function thumb() {
 const diff = (a, b) => { let t = 0; for (let i = 0; i < a.length; i++) t += Math.abs(a[i] - b[i]); return t / a.length; };
 function fastImageData() {
   if (!vid.videoWidth) return null;
-  const maxW = 1280, scale = Math.min(1, maxW / vid.videoWidth);
+  const maxW = 1600, scale = Math.min(1, maxW / vid.videoWidth);
   const w = Math.round(vid.videoWidth * scale), h = Math.round(vid.videoHeight * scale);
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   c.getContext('2d', { alpha: false }).drawImage(vid, 0, 0, w, h);
-  return c.toDataURL('image/jpeg', 0.68).split(',')[1];
+  return c.toDataURL('image/jpeg', 0.78).split(',')[1];
 }
 function autoSolve() {
   if (!vid.videoWidth || solving) return;
