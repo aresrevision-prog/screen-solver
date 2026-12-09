@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>screen-solver</title>
+<title>Krillion Helper</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon192.png">
 <meta name="theme-color" content="#14161b">
@@ -35,7 +35,7 @@
 </style>
 </head>
 <body>
-  <h1>screen-solver <button id="install" class="alt">Install</button></h1>
+  <h1>Krillion Helper <button id="install" class="alt">Install</button></h1>
   <div id="setup" style="display:none">
     <p>Paste your free Gemini API key to start. Get one at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> (Create API key → copy).</p>
     <input id="key" type="password" placeholder="Paste key here" autocomplete="off">
@@ -43,15 +43,15 @@
     <div id="setupStatus" style="color:#9aa3b5"></div>
   </div>
   <div id="main" style="display:none">
-  <div class="row"><button id="mSolve">Solve</button><button id="mMark" class="alt">Mark</button></div>
-  <textarea id="note" placeholder="Optional: e.g. 'just question 3' or 'explain simply'"></textarea>
+  <div class="row"><button id="mSolve">Krillion</button><button id="mMark" class="alt">General</button></div>
+  <textarea id="note" placeholder="Optional clue or extra instruction (e.g. 'focus on UK examples')"></textarea>
   <div class="row"><button id="share" class="alt">Share screen</button><button id="pop" class="alt">Float on top</button></div>
   <div class="row">
     <button id="whole" disabled>Solve screen</button>
     <button id="area" class="alt" disabled>Select area</button>
   </div>
   <div class="row"><button id="auto" class="alt">Auto: OFF</button></div>
-  <div id="status">Press "Share screen" and pick your entire screen.</div>
+  <div id="status">Press Share screen, choose your full screen, then switch to Krillion. Use Auto to watch for each new prompt.</div>
   <div id="out"></div>
   <div class="row" style="margin-top:6px"><button id="copy" class="alt" hidden>Copy answer</button><button id="clear" class="alt">Clear</button></div>
 
@@ -95,7 +95,7 @@ $('share').onclick = async () => {
       setStatus('Screen sharing stopped.');
     };
     $('share').textContent = 'Stop sharing'; $('share').className = 'live'; busy(false);
-    setStatus('Reading your screen. Switch to your work, come back and press Solve.');
+    setStatus('Screen shared. Switch to Krillion; return here or use Float on top. Turn Auto on to detect new prompts.');
   } catch { setStatus('Screen share cancelled.', true); }
 };
 
@@ -161,12 +161,14 @@ async function solve(b64) {
   const key = store.get('key');
   if (!key) return showSetup();
   busy(true); setStatus('Solving…');
-  const prompt = (mode === 'mark'
-    ? 'This screenshot shows a student\'s answers to questions. For each question: say whether the student\'s answer is correct (✓) or wrong (✗), ' +
-      'give the correct answer in bold if wrong, and one line of feedback on the mistake. Award marks fairly, including method marks. ' +
-      'Finish with **Total: X / Y** and one line of overall feedback. Be concise.'
-    : 'Read this screenshot. Find the question(s) or problem(s) on it and solve them. ' +
-      'For each: give the final answer first in bold, then short step-by-step working. Be concise.') +
+  const prompt = (mode === 'general'
+    ? 'Read the screenshot and answer the visible question accurately. Give the answer first, then concise reasoning. If the prompt has restrictions, follow every one. Do not invent facts.'
+    : 'You are a careful assistant for the original Krillion rare-answer trivia game. Read the CURRENT visible Krillion prompt exactly and identify its category and every restriction. The player needs ONE valid, unusual answer, not a list to paste into the game. ' +
+      'First output **Prompt:** followed by a concise transcription. Then output **Best pick:** one specific answer that is likely to be less obvious than the usual first answers. Give a one-sentence factual reason it fits. ' +
+      'Then output **Backups:** 4–6 distinct alternatives, each with a very short reason. Order the alternatives from safer/commoner to more obscure where sensible. ' +
+      'Accuracy comes before obscurity: do not use a dubious, made-up, misspelled, or technically incorrect answer just because it sounds rare. Respect all qualifiers (place, time period, spelling, number, type, living/dead, etc.). ' +
+      'Do not assume Minecraft; answer the category actually shown. Do not claim to know the official accepted-answer list, current player statistics, rarity tier, or points unless they are visible in the screenshot. Clearly mark any answer whose acceptance is uncertain and include a safer fallback. ' +
+      'Krillion accepts one answer per prompt, so make the single best pick unmistakable. Keep the response compact enough to use during the 25-second timer.') +
     (note() ? '\nExtra instruction: ' + note() : '');
   let models = JSON.parse(store.get('models') || '[]');
   if (!models.length) models = PREFERRED;
@@ -235,14 +237,14 @@ $('auto').onclick = async () => {
 };
 
 // Mode: solve or mark
-let mode = store.get('mode') || 'solve';
+let mode = store.get('mode') === 'general' ? 'general' : 'krillion';
 function setMode(m) {
   mode = m; store.set('mode', m);
-  $('mSolve').className = m === 'solve' ? '' : 'alt'; $('mMark').className = m === 'mark' ? '' : 'alt';
+  $('mSolve').className = m === 'krillion' ? '' : 'alt'; $('mMark').className = m === 'general' ? '' : 'alt';
   $('whole').textContent = m === 'mark' ? 'Mark screen' : 'Solve screen';
 }
-$('mSolve').onclick = () => setMode('solve');
-$('mMark').onclick = () => setMode('mark');
+$('mSolve').onclick = () => setMode('krillion');
+$('mMark').onclick = () => setMode('general');
 setMode(mode);
 
 // Clear: wipe answer, note and saved result, reset auto-watch
@@ -268,7 +270,7 @@ $('start').onclick = async () => {
     const models = await findModels(key);
     store.set('key', key); store.set('models', JSON.stringify(models));
     $('setupStatus').textContent = '';
-    showMain(); setStatus('Ready. Press "Share screen" and pick your entire screen.');
+    showMain(); setStatus('Ready. Press Share screen and choose your full screen, then switch to Krillion.');
   } catch (e) {
     $('setupStatus').textContent = 'That key didn\'t work: ' + e.message;
   }
