@@ -283,7 +283,7 @@ async function solve(b64) {
       }
     }
     store.set('models', JSON.stringify([model, ...models.filter(m => m !== model)]));
-    if (mode === 'krillion' && /^WAITING_FOR_QUESTION\\b/i.test((answer || '').trim())) {
+    if (mode === 'krillion' && /^WAITING_FOR_QUESTION\b/i.test((answer || '').trim())) {
       $('out').textContent = ''; $('copy').hidden = true;
       setStatus('No active question in the selected box. Waiting for the next Krillion question…');
       if (auto) rebase();
