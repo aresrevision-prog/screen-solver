@@ -21,7 +21,9 @@
   textarea { height: 48px; resize: vertical; margin-bottom: 8px; }
   #status { color: #9aa3b5; min-height: 20px; margin: 6px 0; }
   #status.err { color: #ff7a7a; }
-  #out { background: #1d2028; border-radius: 8px; padding: 12px; word-wrap: break-word; }
+  #out { background: #1d2028; border: 1px solid #343b49; border-radius: 8px; padding: 12px; word-wrap: break-word; max-height: 112px; overflow-y: auto; font-size: 16px; font-weight: 650; }
+  #answerLabel { font-size: 11px; letter-spacing: .12em; }
+  #main { min-height: 100vh; }
   #out:empty { display: none; }
   code { background: #2a2e38; padding: 1px 4px; border-radius: 4px; }
   details { margin-top: 14px; color: #9aa3b5; }
@@ -51,11 +53,12 @@
     <button id="area" class="alt" disabled>Select area</button>
   </div>
   <div class="row"><button id="auto" class="alt">Auto: OFF</button></div>
-  <div id="status">Press Share screen, choose your full screen, then switch to Krillion. Use Auto to watch for each new prompt.</div>
-  <div id="out"></div>
+  <div id="status">Press Share screen, choose your full screen, then switch to Krillion. Use Auto to watch for each prompt.</div>
   <div class="row" style="margin-top:6px"><button id="copy" class="alt" hidden>Copy answer</button><button id="clear" class="alt">Clear</button></div>
 
   <div class="row" style="margin-top:14px"><button id="testKey" class="alt">Test API key</button><button id="changeKey" class="alt">Change API key</button></div>
+  <div id="answerLabel" style="font-weight:700;color:#9aa3b5;margin-top:auto;padding-top:10px">POSSIBLE ANSWERS</div>
+  <div id="out" aria-live="polite"></div>
   </div>
 
   <video id="vid" muted playsinline></video>
@@ -81,7 +84,7 @@ function render(text) {
     .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/^#+\s*(.+)$/gm, '<b>$1</b>').replace(/\n/g, '<br>');
   $('copy').hidden = false;
-  $('out').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  $('out').scrollIntoView({ behavior: 'smooth', block: 'end' });
 }
 
 $('share').onclick = async () => {
@@ -233,7 +236,7 @@ async function solve(b64) {
   try {
     const prompt = (mode === 'general'
       ? 'Read the screenshot and answer the visible question accurately. Give the answer first, then one short reason. Follow every restriction; do not invent facts.'
-      : 'Krillion speed mode. Read the question and restrictions. Give ONE valid, less-obvious answer first, then at most a 5-word reason. No backup, intro, or claims about hidden accepted answers. If uncertain, say so.') +
+      : 'Krillion answer mode. Read ONLY the question text and its visible restrictions in this cropped image. Return up to THREE distinct answers, but ONLY if each is a genuinely plausible, direct fit for the exact question. Put the strongest valid answer first. Do not include explanations, unrelated ideas, guesses, invented facts, or answers that violate a restriction. If fewer than three fit, give fewer. If none can be supported confidently, reply exactly: No confident valid answer.') +
       (note() ? '\\nExtra instruction: ' + note() : '');
 
     let models = [];
@@ -327,9 +330,11 @@ function fastImageData() {
   // Krillion's prompt sits around the middle of the shared game tab. Crop away
   // browser/page chrome and most scenery to reduce upload size and model vision time.
   const sw = vid.videoWidth, sh = vid.videoHeight;
-  const sx = Math.round(sw * 0.11), sy = Math.round(sh * 0.22);
-  const cw = Math.round(sw * 0.78), ch = Math.round(sh * 0.60);
-  const maxW = 960, scale = Math.min(1, maxW / cw);
+  // Tight crop around the central Krillion prompt panel (as shown in the user's
+  // shared-tab layout); ignore browser chrome, scenery, controls and answer field.
+  const sx = Math.round(sw * 0.26), sy = Math.round(sh * 0.43);
+  const cw = Math.round(sw * 0.48), ch = Math.round(sh * 0.24);
+  const maxW = 800, scale = Math.min(1, maxW / cw);
   const w = Math.round(cw * scale), h = Math.round(ch * scale);
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   c.getContext('2d', { alpha: false }).drawImage(vid, sx, sy, cw, ch, 0, 0, w, h);
@@ -384,7 +389,7 @@ $('copy').onclick = () => navigator.clipboard.writeText(lastText).then(() => set
 
 // One-time setup
 function showSetup() { $('main').style.display = 'none'; $('setup').style.display = 'block'; $('key').value = store.get('key'); $('key').focus(); }
-function showMain() { $('setup').style.display = 'none'; $('main').style.display = 'block'; }
+function showMain() { $('setup').style.display = 'none'; $('main').style.display = 'flex'; $('main').style.flexDirection = 'column'; $('main').style.minHeight = '100vh'; }
 $('changeKey').onclick = e => { e.preventDefault(); showSetup(); };
 $('testKey').onclick = async () => {
   const key = store.get('key');
