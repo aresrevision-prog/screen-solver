@@ -55,7 +55,7 @@
   <div id="out"></div>
   <div class="row" style="margin-top:6px"><button id="copy" class="alt" hidden>Copy answer</button><button id="clear" class="alt">Clear</button></div>
 
-  <p style="margin-top:14px"><a href="#" id="changeKey">Change API key</a></p>
+  <div class="row" style="margin-top:14px"><button id="testKey" class="alt">Test API key</button><button id="changeKey" class="alt">Change API key</button></div>
   </div>
 
   <video id="vid" muted playsinline></video>
@@ -131,30 +131,77 @@ crop.onpointerup = e => {
 };
 addEventListener('keydown', e => { if (e.key === 'Escape' && crop.style.display === 'block') { closeCrop(); setStatus('Cancelled.'); } });
 
-const PREFERRED = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash'];
 const API = 'https://generativelanguage.googleapis.com/v1beta/models';
 
-// Ask Google which models this key can use, best first
+function explainApiError(status, message) {
+  const m = String(message || '');
+  if (/API_KEY_INVALID|API key not valid|invalid API key|API key expired/i.test(m))
+    return 'Google rejected this API key. Create a new key in Google AI Studio, copy the complete key, then use Change API key.';
+  if (/API_KEY_SERVICE_BLOCKED|SERVICE_DISABLED|API_KEY_HTTP_REFERRER_BLOCKED|API_KEY_IP_ADDRESS_BLOCKED|referer|PERMISSION_DENIED/i.test(m))
+    return 'Google blocked this key for this website. In Google Cloud Console → APIs & Services → Credentials, check that Generative Language API is allowed and the key restrictions permit this site.';
+  if (status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(m))
+    return 'The key works, but its Gemini quota or rate limit has been reached. Check AI Studio → Usage and billing, then wait or use a key with available quota.';
+  if (status === 404 || /NOT_FOUND|model.*not found/i.test(m))
+    return 'The selected Gemini model is unavailable for this key. Refresh the app and test the key again to discover available models.';
+  if (/Failed to fetch|NetworkError|Load failed/i.test(m))
+    return 'The browser could not reach Google Gemini. Check your internet, disable blocking extensions for this site, or try another network.';
+  return `Gemini API error (${status || 'network'}): ${m || 'Unknown error'}`;
+}
+
+async function apiJson(url, key, body) {
+  const res = await fetch(url, {
+    method: body ? 'POST' : 'GET',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+    ...(body ? { body: JSON.stringify(body) } : {})
+  });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const e = new Error(explainApiError(res.status, j.error?.message || `HTTP ${res.status}`));
+    e.status = res.status; e.apiMessage = j.error?.message || ''; throw e;
+  }
+  return j;
+}
+
+// Discover models actually enabled for this key, preferring current Flash versions.
 async function findModels(key) {
-  const res = await fetch(`${API}?pageSize=200&key=${encodeURIComponent(key)}`);
-  const j = await res.json();
-  if (!res.ok) throw new Error(j.error?.message || 'HTTP ' + res.status);
-  const ok = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent')).map(m => m.name.replace('models/', ''));
-  const list = PREFERRED.filter(m => ok.includes(m));
-  const extra = ok.filter(m => /flash/.test(m) && !/(tts|image|audio|live|embedding|thinking)/.test(m) && !list.includes(m));
-  const all = [...list, ...extra];
-  if (!all.length) throw new Error('No usable models on this key.');
-  return all;
+  const j = await apiJson(`${API}?pageSize=100`, key);
+  const models = (j.models || [])
+    .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+    .map(m => m.name.replace(/^models\\//, ''))
+    .filter(m => /flash/i.test(m) && !/(tts|image|audio|live|embedding|thinking|robotics)/i.test(m));
+  const rank = m => /^gemini-3.*flash/i.test(m) ? 0 :
+    /^gemini-2\\.5-flash/i.test(m) ? 1 : /^gemini-2\\.0-flash/i.test(m) ? 2 : 3;
+  models.sort((a,b) => rank(a)-rank(b) || a.localeCompare(b));
+  if (!models.length) throw new Error('Google returned no Gemini Flash models that support generateContent for this key.');
+  return models;
 }
 
 async function callModel(key, model, prompt, b64) {
-  const res = await fetch(`${API}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: 'image/png', data: b64 } }] }] })
+  const parts = [{ text: prompt }];
+  if (b64) parts.push({ inline_data: { mime_type: 'image/png', data: b64 } });
+  const j = await apiJson(`${API}/${encodeURIComponent(model)}:generateContent`, key, {
+    contents: [{ parts }],
+    generationConfig: { temperature: 0.25, maxOutputTokens: 900 }
   });
-  const j = await res.json().catch(() => ({}));
-  if (!res.ok) { const e = new Error(j.error?.message || 'HTTP ' + res.status); e.status = res.status; throw e; }
-  return (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim() || 'No answer returned.';
+  const candidate = j.candidates?.[0];
+  const answer = (candidate?.content?.parts || []).map(p => p.text || '').join('').trim();
+  if (!answer) throw new Error(candidate?.finishReason === 'SAFETY' ? 'Gemini blocked this prompt under its safety rules.' : 'Gemini returned no text. Try again or use a different prompt.');
+  return answer;
+}
+
+async function verifyKey(key) {
+  const models = await findModels(key);
+  let last;
+  for (const model of models.slice(0, 3)) {
+    try {
+      await callModel(key, model, 'Reply with exactly: OK', null);
+      return models;
+    } catch (e) {
+      last = e;
+      if (e.status === 400 || e.status === 403 || e.status === 429) throw e;
+    }
+  }
+  throw last || new Error('No Gemini model passed the connection test.');
 }
 
 async function solve(b64) {
@@ -171,7 +218,10 @@ async function solve(b64) {
       'Krillion accepts one answer per prompt, so make the single best pick unmistakable. Keep the response compact enough to use during the 25-second timer.') +
     (note() ? '\nExtra instruction: ' + note() : '');
   let models = JSON.parse(store.get('models') || '[]');
-  if (!models.length) models = PREFERRED;
+  if (!models.length) {
+    try { models = await findModels(key); store.set('models', JSON.stringify(models)); }
+    catch (e) { setStatus(e.message, true); busy(false); return; }
+  }
   let lastErr;
   for (const m of models) {
     try {
@@ -180,12 +230,11 @@ async function solve(b64) {
       return;
     } catch (e) {
       lastErr = e;
-      if (e.status === 400 && /api key/i.test(e.message)) break; // bad key: no point trying others
+      if (e.status === 400 && /rejected this API key|blocked this key/i.test(e.message)) break;
       setStatus('Busy, trying another model…');
     }
   }
-  setStatus(lastErr.status === 400 || lastErr.status === 403 ? 'Your API key was rejected. Tap "Change API key".' :
-    lastErr.status === 429 ? 'Free limit hit for now. Wait a minute and try again.' : 'AI error: ' + lastErr.message, true);
+  setStatus(lastErr?.message || 'Gemini could not answer. Test your API key and try again.', true);
   busy(false); if (auto) rebase();
 }
 
@@ -261,18 +310,30 @@ $('copy').onclick = () => navigator.clipboard.writeText(lastText).then(() => set
 function showSetup() { $('main').style.display = 'none'; $('setup').style.display = 'block'; $('key').value = store.get('key'); $('key').focus(); }
 function showMain() { $('setup').style.display = 'none'; $('main').style.display = 'block'; }
 $('changeKey').onclick = e => { e.preventDefault(); showSetup(); };
+$('testKey').onclick = async () => {
+  const key = store.get('key');
+  if (!key) return showSetup();
+  $('testKey').disabled = true; setStatus('Testing Gemini API key and available models…');
+  try {
+    const models = await verifyKey(key);
+    store.set('models', JSON.stringify(models));
+    setStatus(`API key works. Found ${models.length} usable Flash model(s); using ${models[0]}.`);
+  } catch (e) { setStatus(e.message || 'Could not verify the key.', true); }
+  finally { $('testKey').disabled = false; }
+};
 $('key').onkeydown = e => { if (e.key === 'Enter') $('start').click(); };
 $('start').onclick = async () => {
   const key = $('key').value.trim().replace(/\s/g, '');
   if (!key) return $('setupStatus').textContent = 'Paste your key first.';
   $('start').disabled = true; $('setupStatus').textContent = 'Checking key…';
   try {
-    const models = await findModels(key);
+    $('setupStatus').textContent = 'Checking Gemini access…';
+    const models = await verifyKey(key);
     store.set('key', key); store.set('models', JSON.stringify(models));
     $('setupStatus').textContent = '';
-    showMain(); setStatus('Ready. Press Share screen and choose your full screen, then switch to Krillion.');
+    showMain(); setStatus(`API key works. ${models[0]} is ready. Press Share screen to start.`);
   } catch (e) {
-    $('setupStatus').textContent = 'That key didn\'t work: ' + e.message;
+    $('setupStatus').textContent = e.message || 'Could not connect to Gemini. Check the key and network.';
   }
   $('start').disabled = false;
 };
