@@ -181,7 +181,7 @@ async function callModel(key, model, prompt, b64) {
   if (b64) parts.push({ inline_data: { mime_type: 'image/png', data: b64 } });
   const j = await apiJson(`${API}/${encodeURIComponent(model)}:generateContent`, key, {
     contents: [{ parts }],
-    generationConfig: { temperature: 0.25, maxOutputTokens: 900 }
+    generationConfig: { temperature: 0.15, maxOutputTokens: 420 }
   });
   const candidate = j.candidates?.[0];
   const answer = (candidate?.content?.parts || []).map(p => p.text || '').join('').trim();
@@ -209,13 +209,8 @@ async function solve(b64) {
   if (!key) return showSetup();
   busy(true); setStatus('Solving…');
   const prompt = (mode === 'general'
-    ? 'Read the screenshot and answer the visible question accurately. Give the answer first, then concise reasoning. If the prompt has restrictions, follow every one. Do not invent facts.'
-    : 'You are a careful assistant for the original Krillion rare-answer trivia game. Read the CURRENT visible Krillion prompt exactly and identify its category and every restriction. The player needs ONE valid, unusual answer, not a list to paste into the game. ' +
-      'First output **Prompt:** followed by a concise transcription. Then output **Best pick:** one specific answer that is likely to be less obvious than the usual first answers. Give a one-sentence factual reason it fits. ' +
-      'Then output **Backups:** 4–6 distinct alternatives, each with a very short reason. Order the alternatives from safer/commoner to more obscure where sensible. ' +
-      'Accuracy comes before obscurity: do not use a dubious, made-up, misspelled, or technically incorrect answer just because it sounds rare. Respect all qualifiers (place, time period, spelling, number, type, living/dead, etc.). ' +
-      'Do not assume Minecraft; answer the category actually shown. Do not claim to know the official accepted-answer list, current player statistics, rarity tier, or points unless they are visible in the screenshot. Clearly mark any answer whose acceptance is uncertain and include a safer fallback. ' +
-      'Krillion accepts one answer per prompt, so make the single best pick unmistakable. Keep the response compact enough to use during the 25-second timer.') +
+    ? 'Read the screenshot and answer the visible question accurately. Give the answer first, then one short reason. Follow every restriction; do not invent facts.'
+    : 'Krillion speed mode. Read the visible prompt and its exact restrictions. Respond very briefly in this format: **Best pick:** ONE valid, less-obvious answer. **Why:** one short factual reason. **Backup:** one safer alternative. Accuracy and exact fit matter more than obscurity. Do not assume Minecraft. Never claim to know hidden accepted answers or rarity scores. If uncertain, say so. Aim for an answer usable immediately.') +
     (note() ? '\nExtra instruction: ' + note() : '');
   let models = JSON.parse(store.get('models') || '[]');
   if (!models.length) {
@@ -266,16 +261,31 @@ function thumb() {
   return g;
 }
 const diff = (a, b) => { let t = 0; for (let i = 0; i < a.length; i++) t += Math.abs(a[i] - b[i]); return t / a.length; };
-function autoSolve() { if (grab()) { lastSolve = Date.now(); solve(cv.toDataURL('image/png').split(',')[1]); } }
-function rebase() { setTimeout(() => { base = prev = thumb(); }, 1500); }
+function fastImageData() {
+  if (!vid.videoWidth) return null;
+  const maxW = 1280, scale = Math.min(1, maxW / vid.videoWidth);
+  const w = Math.round(vid.videoWidth * scale), h = Math.round(vid.videoHeight * scale);
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  c.getContext('2d', { alpha: false }).drawImage(vid, 0, 0, w, h);
+  return c.toDataURL('image/jpeg', 0.68).split(',')[1];
+}
+function autoSolve() {
+  if (!vid.videoWidth || solving) return;
+  lastSolve = Date.now();
+  const b64 = fastImageData();
+  if (b64) solve(b64);
+}
+function rebase() { setTimeout(() => { base = prev = thumb(); }, 500); }
+// Poll quickly and require only a short stable frame window; 2s polling + 10s cooldown
+// could waste a large part of Krillion's countdown.
 setInterval(() => {
   if (!auto || !stream || solving) return;
   const t = thumb(); if (!t) return;
   if (!base) { base = prev = t; return; }
-  const changed = diff(t, base) > 5, settled = diff(t, prev) < 1.5;
+  const changed = diff(t, base) > 4.2, settled = diff(t, prev) < 2.0;
   prev = t;
-  if (changed && settled && Date.now() - lastSolve > 10000) autoSolve();
-}, 2000);
+  if (changed && settled && Date.now() - lastSolve > 2500) autoSolve();
+}, 500);
 $('auto').onclick = async () => {
   auto = !auto;
   $('auto').textContent = 'Auto: ' + (auto ? 'ON' : 'OFF'); $('auto').className = auto ? 'live' : 'alt';
