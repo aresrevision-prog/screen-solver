@@ -26,6 +26,10 @@
   #main { min-height: 100vh; }
   #out:empty { display: block; min-height: 48px; }
   #out:empty::before { content: "Waiting for a new Krillion question…"; color: #737d90; font-size: 12px; font-weight: 400; }
+  .answer-list { display: flex; flex-direction: column; gap: 7px; }
+  .answer-item { display: flex; align-items: center; gap: 8px; background: #1d2028; border: 1px solid #343b49; border-radius: 8px; padding: 9px; }
+  .answer-text { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 16px; font-weight: 650; }
+  .answer-copy { flex: 0 0 auto; padding: 7px 10px; font-size: 12px; background: #2a2e38; }
   code { background: #2a2e38; padding: 1px 4px; border-radius: 4px; }
   details { margin-top: 14px; color: #9aa3b5; }
   details input { margin: 6px 0; }
@@ -72,17 +76,42 @@ const store = {
   set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }
 };
 const setStatus = (t, err) => { $('status').textContent = t; $('status').className = err ? 'err' : ''; };
-let solving = false;
+let solving = false, requestDeadline = 0;
 const busy = b => { solving = b; $('whole').disabled = b || !stream; };
 const note = () => $('note').value.trim();
 
 function render(text) {
   lastText = text;
-  $('out').innerHTML = text.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))
-    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/^#+\s*(.+)$/gm, '<b>$1</b>').replace(/\n/g, '<br>');
-  $('copy').hidden = false;
-  $('out').scrollIntoView({ behavior: 'smooth', block: 'end' });
+  const out = $('out');
+  out.replaceChildren();
+  const list = document.createElement('div');
+  list.className = 'answer-list';
+  const lines = text.split(/\n+/).map(line => line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').trim()).filter(Boolean);
+  for (const answer of lines) {
+    const item = document.createElement('div');
+    item.className = 'answer-item';
+    const label = document.createElement('div');
+    label.className = 'answer-text';
+    label.textContent = answer.replace(/^\*\*(.*)\*\*$/, '$1');
+    const copy = document.createElement('button');
+    copy.className = 'answer-copy';
+    copy.type = 'button';
+    copy.textContent = 'Copy';
+    copy.setAttribute('aria-label', 'Copy ' + answer);
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(answer);
+        copy.textContent = 'Copied';
+        setStatus('Copied: ' + answer);
+        setTimeout(() => { copy.textContent = 'Copy'; }, 1200);
+      } catch { setStatus('Clipboard access was blocked by the browser.', true); }
+    };
+    item.append(label, copy);
+    list.append(item);
+  }
+  out.append(list);
+  $('copy').hidden = true;
+  out.scrollIntoView({ behavior: 'smooth', block: 'end' });
 }
 
 $('share').onclick = async () => {
@@ -144,7 +173,7 @@ async function apiJson(url, key, body) {
     method: body ? 'POST' : 'GET',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
     ...(body ? { body: JSON.stringify(body) } : {}),
-    signal: AbortSignal.timeout(8000)
+    signal: AbortSignal.timeout(Math.max(1, Math.min(7500, requestDeadline ? requestDeadline - Date.now() : 7500)))
   });
   const j = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -212,6 +241,7 @@ async function solve(b64) {
   if (!key) return showSetup();
   if (solving) return;
   busy(true);
+  requestDeadline = Date.now() + 17000;
   $('out').textContent = '';
   $('copy').hidden = true;
   setStatus('Reading screenshot…');
@@ -263,7 +293,7 @@ async function solve(b64) {
     store.set('models', JSON.stringify([model, ...models.filter(m => m !== model)]));
     if (mode === 'krillion' && /^WAITING_FOR_QUESTION\b/i.test((answer || '').trim())) {
       $('out').textContent = ''; $('copy').hidden = true;
-      setStatus('No active question in the selected box. Waiting for the next Krillion question…');
+      setStatus('No active question visible. Waiting for the next Krillion question…');
       if (auto) rebase();
       return;
     }
@@ -282,6 +312,7 @@ async function solve(b64) {
     setStatus(e?.message || 'Gemini did not return an answer. Tap Test API key, then try again.', true);
     if (auto) rebase();
   } finally {
+    requestDeadline = 0;
     busy(false);
   }
 }
