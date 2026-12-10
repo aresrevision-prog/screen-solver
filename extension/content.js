@@ -52,7 +52,7 @@
 
   const $ = id => root.getElementById(id);
   const store = chrome.storage.local;
-  let mode = 'solve', lastText = '', busyNow = false;
+  let mode = 'krillion', lastText = '', busyNow = false;
 
   // Stop the page's keyboard shortcuts stealing typing in our boxes
   ['keydown', 'keyup', 'keypress'].forEach(t => host.addEventListener(t, e => e.stopPropagation()));
@@ -132,11 +132,11 @@
   // Mode
   function setMode(m) {
     mode = m; store.set({ mode: m });
-    $('mSolve').className = m === 'solve' ? '' : 'alt'; $('mMark').className = m === 'mark' ? '' : 'alt';
-    $('go').textContent = m === 'mark' ? 'Mark whole tab' : 'Suggest answers';
+    $('mSolve').className = m === 'krillion' ? '' : 'alt'; $('mMark').className = m === 'general' ? '' : 'alt';
+    $('go').textContent = m === 'general' ? 'Solve screen' : 'Suggest answers';
   }
-  $('mSolve').onclick = () => setMode('solve');
-  $('mMark').onclick = () => setMode('mark');
+  $('mSolve').onclick = () => setMode('krillion');
+  $('mMark').onclick = () => setMode('general');
 
   // Read all page text, plus anything typed into boxes (for marking)
   function pageText() {
@@ -164,6 +164,7 @@
     const r = await send({ type: 'ask', b64: cap.b64, pageText: rect ? '' : pageText(), mode, note: $('note').value.trim() });
     busy(false);
     if (r.error) return setStatus(r.error, true);
+    if (r.text === 'WAITING_FOR_QUESTION') { $('out').replaceChildren(); $('copy').hidden = true; return setStatus('No active Krillion question detected. Waiting for the question screen.'); }
     render(r.text); store.set({ last: r.text }); setStatus('Done.');
   }
   $('go').onclick = () => run(null);
@@ -198,5 +199,5 @@
 
   $('copy').onclick = () => navigator.clipboard.writeText(lastText).then(() => setStatus('Copied.'), () => setStatus('Copy blocked on this page.', true));
 
-  store.get(['mode', 'last']).then(({ mode: m, last }) => { setMode(m || 'solve'); if (last) render(last); });
+  store.get(['mode', 'last']).then(({ mode: m, last }) => { setMode(m || 'krillion'); if (last) render(last); });
 })();
