@@ -1,5 +1,8 @@
 const API = 'https://generativelanguage.googleapis.com/v1beta/models';
-const PREFERRED = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash-lite', 'gemini-2.0-flash'];
+const PREFERRED = ['gemini-3.5-flash-lite', 'gemini-3.5-flash'];
+// Only Gemini 3.x fast models (2.x is retired). 3.5 Flash-Lite first: quickest.
+const usable = m => /^gemini-3/.test(m) && /flash/i.test(m) && !/(tts|image|audio|live|embedding|thinking|robotics)/i.test(m);
+const rank = m => m === 'gemini-3.5-flash-lite' ? 0 : m === 'gemini-3.5-flash' ? 1 : /^gemini-3\.5.*flash-lite/.test(m) ? 2 : /^gemini-3\.5/.test(m) ? 3 : /flash-lite/.test(m) ? 4 : 5;
 
 // Toolbar icon / Alt+S toggles the floating window
 chrome.action.onClicked.addListener(async tab => {
@@ -24,9 +27,8 @@ async function findModels(key) {
   const j = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(j.error?.message || 'HTTP ' + res.status);
   const ok = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent')).map(m => m.name.replace('models/', ''));
-  const rank = m => m === 'gemini-3.5-flash-lite' ? 0 : /^gemini-3.*flash-lite/.test(m) ? 1 : /^gemini-3.*flash/.test(m) ? 2 : /^gemini-2\.5.*flash-lite/.test(m) ? 3 : /^gemini-2\.5-flash/.test(m) ? 4 : /^gemini-2\.0.*flash-lite/.test(m) ? 5 : /^gemini-2\.0-flash/.test(m) ? 6 : 7;
-  const all = ok.filter(m => /flash/i.test(m) && !/(tts|image|audio|live|embedding|thinking|robotics)/i.test(m)).sort((a,b) => rank(a)-rank(b) || a.localeCompare(b));
-  if (!all.length) throw new Error('No usable models on this key.');
+  const all = ok.filter(usable).sort((a,b) => rank(a)-rank(b) || a.localeCompare(b));
+  if (!all.length) throw new Error('No Gemini 3.5 Flash models on this key.');
   await chrome.storage.local.set({ key, models: all });
   return all;
 }
@@ -51,7 +53,7 @@ async function capture(tab, rect, vw) {
 // No slow 'thinking' where the model allows turning it off
 function fastConfig(m) {
   const g = { temperature: 0.15, maxOutputTokens: 400 };
-  if (/^gemini-2\.5-flash(?!-lite)/.test(m)) g.thinkingConfig = { thinkingBudget: 0 };
+  if (!/lite/.test(m)) g.thinkingConfig = { thinkingLevel: 'minimal' };
   return g;
 }
 
@@ -71,16 +73,20 @@ async function ask({ b64, pageText, mode, note }) {
   if (b64) parts.push({ inline_data: { mime_type: 'image/jpeg', data: b64 } });
 
   let lastErr;
-  const candidates = models && models.length ? models : PREFERRED;
+  const saved = (models || []).filter(usable).sort((a,b) => rank(a)-rank(b));
+  const candidates = saved.length ? saved : PREFERRED;
   for (const m of candidates) {
     const remaining = deadline - Date.now();
     if (remaining < 1200) break;
     try {
-      const res = await fetch(`${API}/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(key)}`, {
+      const call = cfg => fetch(`${API}/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(key)}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: [{ parts }], generationConfig: fastConfig(m) }),
-        signal: AbortSignal.timeout(Math.min(remaining, 8500))
+        body: JSON.stringify({ contents: [{ parts }], generationConfig: cfg }),
+        signal: AbortSignal.timeout(Math.max(1000, Math.min(deadline - Date.now(), 8500)))
       });
+      const cfg = fastConfig(m);
+      let res = await call(cfg);
+      if (res.status === 400 && cfg.thinkingConfig) { delete cfg.thinkingConfig; res = await call(cfg); }
       const j = await res.json().catch(() => ({}));
       if (!res.ok) { const e = new Error(j.error?.message || 'HTTP ' + res.status); e.status = res.status; throw e; }
       const text = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
