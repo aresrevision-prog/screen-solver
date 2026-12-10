@@ -39,8 +39,8 @@
         <div id="setupMsg" style="color:#9aa3b5"></div>
       </div>
       <div id="main" hidden>
-        <div class="row"><button id="mSolve">Solve</button><button id="mMark" class="alt">Mark</button></div>
-        <div class="row"><button id="go">Read whole tab</button><button id="area" class="alt">Select area</button></div>
+        <div class="row"><button id="mSolve">Krillion</button><button id="mMark" class="alt">General</button></div>
+        <div class="row"><button id="go">Suggest answers</button><button id="area" class="alt">Select area</button></div>
         <input id="note" placeholder="Optional: e.g. 'only Q3' or 'explain simply'">
         <div id="status"></div>
         <div id="out"></div>
@@ -63,10 +63,23 @@
 
   function render(text) {
     lastText = text;
-    $('out').innerHTML = text.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))
-      .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>')
-      .replace(/^#+\s*(.+)$/gm, '<b>$1</b>').replace(/\n/g, '<br>');
-    $('copy').hidden = false;
+    const out = $('out'); out.replaceChildren();
+    const lines = text.split(/\n+/).map(s => s.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').trim()).filter(Boolean);
+    for (const answer of lines) {
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:8px;margin:6px 0;background:#252a34;border-radius:8px';
+      const label = document.createElement('span');
+      label.style.cssText = 'flex:1;min-width:0;overflow-wrap:anywhere;font-size:15px;font-weight:650';
+      label.textContent = answer.replace(/^\*\*(.*)\*\*$/, '$1');
+      const btn = document.createElement('button'); btn.textContent = 'Copy';
+      btn.style.cssText = 'flex:0 0 auto;padding:6px 10px;background:#343b49';
+      btn.onclick = async () => {
+        try { await navigator.clipboard.writeText(answer); btn.textContent = 'Copied'; setStatus('Copied: ' + answer); }
+        catch { setStatus('Clipboard access was blocked by the browser.', true); }
+      };
+      row.append(label, btn); out.append(row);
+    }
+    $('copy').hidden = true;
   }
 
   // Open / close
@@ -111,7 +124,7 @@
     $('start').disabled = false;
     if (r.error) return $('setupMsg').textContent = "That key didn't work: " + r.error;
     $('setupMsg').textContent = ''; $('setup').hidden = true; $('main').hidden = false;
-    setStatus('Ready. Press "Read whole tab".');
+    setStatus('Ready. Open Krillion and press Suggest answers.');
   };
   $('key').onkeydown = e => { if (e.key === 'Enter') $('start').click(); };
   $('chg').onclick = () => { $('main').hidden = true; $('setup').hidden = false; $('key').value = ''; $('key').focus(); };
@@ -120,7 +133,7 @@
   function setMode(m) {
     mode = m; store.set({ mode: m });
     $('mSolve').className = m === 'solve' ? '' : 'alt'; $('mMark').className = m === 'mark' ? '' : 'alt';
-    $('go').textContent = m === 'mark' ? 'Mark whole tab' : 'Read whole tab';
+    $('go').textContent = m === 'mark' ? 'Mark whole tab' : 'Suggest answers';
   }
   $('mSolve').onclick = () => setMode('solve');
   $('mMark').onclick = () => setMode('mark');
