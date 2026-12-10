@@ -53,7 +53,7 @@
   <div class="row"><button id="mSolve">Krillion</button><button id="mMark" class="alt">General</button></div>
   <textarea id="note" placeholder="Optional clue or extra instruction (e.g. 'focus on UK examples')"></textarea>
   <div class="row"><button id="share" class="alt">Share screen</button><button id="pop" class="alt">Float on top</button></div>
-  <div class="row"><button id="whole" disabled>Suggest answer now</button></div>
+  <div class="row"><button id="whole">Suggest answer now</button></div>
   <div class="row"><button id="auto" class="alt">Auto: OFF</button></div>
   <div id="status">Open Krillion in another tab, press Share screen and pick the <b>Krillion tab</b> (Chrome tab). Then press Suggest answer or turn on Auto.</div>
   <div id="feedPanel" style="display:none;margin:8px 0;padding:8px;background:#1d2028;border:1px solid #343b49;border-radius:8px">
@@ -83,7 +83,7 @@ const store = {
 };
 const setStatus = (t, err) => { $('status').textContent = t; $('status').className = err ? 'err' : ''; };
 let solving = false, requestDeadline = 0;
-const busy = b => { solving = b; $('whole').disabled = b || !stream; };
+const busy = b => { solving = b; $('whole').textContent = b ? 'Solving…' : (mode === 'krillion' ? 'Suggest answer' : 'Solve screen'); };
 const note = () => $('note').value.trim();
 
 function render(text) {
@@ -160,8 +160,14 @@ function drawFeedPreview() {
   $('feedSize').textContent = vid.videoWidth + ' × ' + vid.videoHeight;
 }
 
-$('whole').onclick = () => {
-  if (!stream) { setStatus('Click Share screen and select the Krillion tab first.', true); return; }
+$('whole').onclick = async () => {
+  if (solving) return setStatus('Already solving — answer coming…');
+  if (!stream) {
+    setStatus('Pick the Krillion tab in the share box…');
+    await $('share').onclick();
+    if (!stream) return;
+    await new Promise(r => setTimeout(r, 400)); // let the first frame arrive
+  }
   if (!vid.videoWidth || !vid.videoHeight) { setStatus('Screen share exists, but no video frames are arriving. Stop sharing and share the Krillion tab again.', true); return; }
   drawFeedPreview();
   setStatus('Screenshot captured (' + vid.videoWidth + ' × ' + vid.videoHeight + '). Sending it to Gemini…');
@@ -431,9 +437,9 @@ setInterval(() => {
   if (!auto || !stream || solving) return;
   const t = thumb(); if (!t) return;
   if (!base) { base = prev = t; return; }
-  const changed = diff(t, base) > 1.8, settled = diff(t, prev) < 1.2;
+  const changed = diff(t, base) > 4, settled = diff(t, prev) < 2.5;
   prev = t;
-  if (changed && settled && Date.now() - lastSolve > 500) autoSolve();
+  if (changed && settled && Date.now() - lastSolve > 2500) autoSolve();
 }, 100);
 $('auto').onclick = async () => {
   auto = !auto;
