@@ -147,9 +147,44 @@
   $('mSolve').onclick = () => setMode('krillion');
   $('mMark').onclick = () => setMode('general');
 
+  // Walk the page including shadow DOM and same-origin iframes
+  function deepRoots() {
+    const roots = [document], out = [];
+    while (roots.length) {
+      const r = roots.pop(); out.push(r);
+      for (const el of r.querySelectorAll('*')) {
+        if (el === host) continue;
+        if (el.shadowRoot) roots.push(el.shadowRoot);
+        if (el.tagName === 'IFRAME') try { if (el.contentDocument) roots.push(el.contentDocument); } catch {}
+      }
+    }
+    return out;
+  }
+  // Shadow roots have no innerText, so read their top-level elements
+  const rootText = r => r.body ? r.body.innerText : [...r.children].filter(c => c.tagName !== 'STYLE' && c.tagName !== 'SCRIPT').map(c => c.innerText || '').join('\n');
+  const deepAll = sel => deepRoots().flatMap(r => [...r.querySelectorAll(sel)]);
+  const visible = el => { const b = el.getBoundingClientRect(); return b.width > 2 && b.height > 2 && b.bottom > 0 && b.top < innerHeight; };
+
+  // Find the question on screen: short visible text, prompt-like wording, big font
+  function findPrompt() {
+    let best = null, bestScore = 0;
+    for (const el of deepAll('h1,h2,h3,h4,p,div,span,label,legend')) {
+      if ([...el.children].some(c => c.innerText?.trim())) continue; // leaf text only
+      const t = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (t.length < 6 || t.length > 160 || !visible(el)) continue;
+      let sc = parseFloat(getComputedStyle(el).fontSize) / 8;
+      if (/^(name|list|give|think of|what|which|who|where|a |an |any )/i.test(t)) sc += 6;
+      if (/\?$/.test(t)) sc += 2;
+      if (/^\d+$|^(score|points|time|share|play|settings|menu|leaderboard)/i.test(t)) sc -= 5;
+      if (sc > bestScore) { bestScore = sc; best = t; }
+    }
+    return best;
+  }
+
   // Read all page text, plus anything typed into boxes (for marking)
   function pageText() {
-    let t = (document.body?.innerText || '').replace(/\n{3,}/g, '\n\n');
+    let t = deepRoots().map(r => rootText(r)).join('\n').replace(/\n{3,}/g, '\n\n');
+    const p = findPrompt(); if (p) t = 'LIKELY PROMPT ON SCREEN: ' + p + '\n\n' + t;
     const typed = [...document.querySelectorAll('input:not([type=hidden]):not([type=password]), textarea, select')]
       .filter(el => el.value && el.type !== 'submit' && el.type !== 'button' && ((el.type !== 'checkbox' && el.type !== 'radio') || el.checked))
       .map((el, i) => {
@@ -162,11 +197,11 @@
 
   // Find the game's answer box and type into it (works with React-style inputs)
   function findBox() {
-    const ok = el => el && !host.contains(el) && el.offsetParent !== null && !el.disabled && !el.readOnly &&
+    const ok = el => el && !host.contains(el) && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden' && !el.disabled && !el.readOnly &&
       (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(text|search|)$/.test(el.type)) || el.isContentEditable);
     const a = document.activeElement;
     if (ok(a)) return a;
-    return [...document.querySelectorAll('input, textarea, [contenteditable="true"]')].find(ok) || null;
+    return deepAll('input, textarea, [contenteditable="true"]').find(ok) || null;
   }
   function fillBox(v) {
     const el = findBox(); if (!el) return false;
@@ -182,24 +217,22 @@
   }
 
   // Auto mode: when the question text changes and an answer box is showing, solve once
-  let lastSig = '', sigTimer = null;
-  const sig = () => (document.body?.innerText || '').replace(/\d+/g, '').replace(/\s+/g, ' ').slice(0, 3000);
-  new MutationObserver(() => {
-    if (!$('auto').checked || mode !== 'krillion' || $('main').hidden) return;
-    if (sigTimer) return; // throttle, so a ticking timer can't keep postponing it
-    sigTimer = setTimeout(() => {
-      sigTimer = null;
-      const s = sig();
-      if (s === lastSig || busyNow || !findBox()) return;
-      lastSig = s; run(null);
-    }, 500);
-  }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+  let lastSig = '', lastChange = 0, pending = '';
+  const sig = () => deepRoots().map(r => rootText(r)).join(' ').replace(/\d+/g, '').replace(/\s+/g, ' ').slice(0, 4000);
+  // Poll (sees inside shadow DOM too); solve once the new screen has settled for 300ms
+  setInterval(() => {
+    if (!$('auto').checked || mode !== 'krillion' || $('main').hidden || busyNow || document.hidden) return;
+    const s = sig();
+    if (s === lastSig) { pending = ''; return; }
+    if (s !== pending) { pending = s; lastChange = Date.now(); return; }
+    if (Date.now() - lastChange >= 300 && findBox()) { lastSig = s; pending = ''; run(null, true); }
+  }, 150);
   $('auto').onchange = () => { store.set({ auto: $('auto').checked }); if ($('auto').checked) lastSig = ''; };
   $('fill').onchange = () => store.set({ fill: $('fill').checked });
 
   const frame = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 60))));
 
-  async function run(rect) {
+  async function run(rect, isAuto) {
     if (busyNow) return;
     busy(true); setStatus('Reading tab…');
     host.style.visibility = 'hidden'; await frame();
@@ -207,7 +240,9 @@
     host.style.visibility = 'visible';
     if (cap.error) { busy(false); return setStatus("Couldn't read this tab: " + cap.error, true); }
     setStatus(mode === 'mark' ? 'Marking…' : 'Solving…');
-    const r = await send({ type: 'ask', b64: cap.b64, pageText: rect ? '' : pageText(), mode, note: $('note').value.trim() });
+    const seen = rect ? null : findPrompt();
+    if (seen) setStatus('Read: ' + seen.slice(0, 80) + ' — solving…');
+    const r = await send({ type: 'ask', b64: cap.b64, pageText: rect ? '' : pageText(), mode, auto: !!isAuto, note: $('note').value.trim() });
     busy(false);
     if (r.error) return setStatus(r.error, true);
     if (r.text === 'WAITING_FOR_QUESTION') { $('out').replaceChildren(); $('copy').hidden = true; return setStatus('No active Krillion question detected. Waiting for the question screen.'); }

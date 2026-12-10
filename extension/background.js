@@ -57,14 +57,15 @@ function fastConfig(m) {
   return g;
 }
 
-async function ask({ b64, pageText, mode, note }) {
+async function ask({ b64, pageText, mode, note, auto }) {
   const { key, models } = await chrome.storage.local.get(['key', 'models']);
   if (!key) throw new Error('Add your API key first.');
   const deadline = Date.now() + 17000;
   const task = mode === 'general'
     ? 'Read the screenshot and page text. Answer the visible question accurately. Put the answer first and give one short reason. Follow all restrictions; do not invent facts.'
     : 'You are playing Krillion, a rare-answer trivia game. Answer sets are built from dictionaries, encyclopedias and similar sources; the rarer an ACCEPTED answer, the more points, but an unaccepted answer scores 0. ' +
-      'Step 1: Read the CURRENT active prompt exactly (e.g. "Name a pasta dish") plus every restriction (starts with a letter, country, era, etc.) from the screenshot and page text. Ignore menus, results, previous answers and loading screens. If no prompt is active, reply exactly WAITING_FOR_QUESTION. ' +
+      'Step 1: Read the CURRENT active prompt exactly (e.g. "Name a pasta dish") plus every restriction (starts with a letter, country, era, etc.) from the screenshot and page text. Ignore menus, results, previous answers and loading screens. The page text may start with LIKELY PROMPT ON SCREEN; use it if it looks like the question. ' +
+      (auto ? 'Only if there is definitely no question anywhere on screen, reply exactly WAITING_FOR_QUESTION. ' : 'The user pressed the button because a question IS showing: never reply WAITING_FOR_QUESTION, always answer the most likely current prompt. ') +
       'Step 2: Think of many valid answers and pick the most obscure one that is still definitely correct and documented (has its own encyclopedia/dictionary entry, standard spelling). Avoid anything popular or that most people would think of. Avoid answers already shown on screen. ' +
       'Output exactly 3 lines and nothing else: line 1 = your single best rarest answer, lines 2-3 = slightly less obscure but still uncommon backups. Just the answer text in its most standard spelling: no numbering, quotes, explanations or extra words.';
   const parts = [{ text:

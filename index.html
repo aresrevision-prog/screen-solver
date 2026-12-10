@@ -55,7 +55,7 @@
   <div class="row"><button id="share" class="alt">Share screen</button><button id="pop" class="alt">Float on top</button></div>
   <div class="row"><button id="whole" disabled>Suggest answer now</button></div>
   <div class="row"><button id="auto" class="alt">Auto: OFF</button></div>
-  <div id="status">Press Share screen, choose your full screen, then switch to Krillion. Use Auto to watch for each prompt.</div>
+  <div id="status">Open Krillion in another tab, press Share screen and pick the <b>Krillion tab</b> (Chrome tab). Then press Suggest answer or turn on Auto.</div>
   <div id="feedPanel" style="display:none;margin:8px 0;padding:8px;background:#1d2028;border:1px solid #343b49;border-radius:8px">
     <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#9aa3b5;margin-bottom:6px">
       <span id="feedState">SCREEN FEED: WAITING</span><span id="feedSize"></span>
@@ -130,7 +130,7 @@ $('share').onclick = async () => {
   }
   if (stream) { stream.getTracks().forEach(t => t.stop()); return; }
   try {
-    stream = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: 'monitor' }, audio: false });
+    stream = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: 'browser' }, audio: false, selfBrowserSurface: 'exclude', surfaceSwitching: 'include' });
     vid.srcObject = stream; await vid.play();
     $('feedPanel').style.display = 'block';
     $('feedState').textContent = 'SCREEN FEED: CONNECTED';
@@ -143,7 +143,7 @@ $('share').onclick = async () => {
       setStatus('Screen sharing stopped.');
     };
     $('share').textContent = 'Stop sharing'; $('share').className = 'live'; busy(false);
-    setStatus('Screen shared. Click Float on top, switch to Krillion once, then use the floating helper. No area selection needed.');
+    setStatus('Krillion tab connected. Press Suggest answer when a question shows, or turn on Auto. Check the preview shows Krillion.');
   } catch { setStatus('Screen share cancelled.', true); }
 };
 
@@ -262,7 +262,7 @@ async function verifyKey(key) {
   throw new Error('The API key was accepted, but none of the discovered Flash models worked. Tried: ' + failures.join(' | '));
 }
 
-async function solve(b64) {
+async function solve(b64, isAuto) {
   const key = store.get('key');
   if (!key) return showSetup();
   if (solving) return;
@@ -274,7 +274,7 @@ async function solve(b64) {
   try {
     const prompt = (mode === 'general'
       ? 'Read the screenshot and answer the visible question accurately. Give the answer first, then one short reason. Follow every restriction; do not invent facts.'
-      : 'You are playing Krillion, a rare-answer trivia game. Accepted answers come from dictionaries, encyclopedias and similar sources; rarer accepted answers score more, but an unaccepted answer scores 0. Read the CURRENT active prompt and every restriction from the screenshot, wherever it appears; ignore menus, results, previous answers and loading screens. Only reply WAITING_FOR_QUESTION if there is clearly no active prompt. Think of many valid answers and pick the most obscure one that is still definitely correct and documented (own encyclopedia/dictionary entry, standard spelling). Avoid anything popular or already shown on screen. Output exactly 3 lines and nothing else: line 1 = your single best rarest answer, lines 2-3 = slightly less obscure backups. Answer text only: no numbering, quotes or explanations.') +
+      : 'You are playing Krillion, a rare-answer trivia game. Accepted answers come from dictionaries, encyclopedias and similar sources; rarer accepted answers score more, but an unaccepted answer scores 0. Read the CURRENT active prompt and every restriction from the screenshot, wherever it appears; ignore menus, results, previous answers and loading screens. ' + (isAuto ? 'Only reply WAITING_FOR_QUESTION if there is clearly no active prompt.' : 'The user pressed the button because a question IS showing: never reply WAITING_FOR_QUESTION, always answer the most likely current prompt.') + ' Think of many valid answers and pick the most obscure one that is still definitely correct and documented (own encyclopedia/dictionary entry, standard spelling). Avoid anything popular or already shown on screen. Output exactly 3 lines and nothing else: line 1 = your single best rarest answer, lines 2-3 = slightly less obscure backups. Answer text only: no numbering, quotes or explanations.') +
       (note() ? '\nExtra instruction: ' + note() : '');
 
     let models = [];
@@ -366,12 +366,11 @@ let auto = false, base = null, prev = null, lastSolve = 0;
 const tc = document.createElement('canvas'); tc.width = 96; tc.height = 54;
 function getQuestionArea() {
   try {
-    const a = JSON.parse(store.get('questionArea') || 'null');
-    if (a && a.w > 0.02 && a.h > 0.02 && a.x >= 0 && a.y >= 0 && a.x + a.w <= 1 && a.y + a.h <= 1) return a;
+    store.del ? store.del('questionArea') : localStorage.removeItem('questionArea'); // old crops cut the question off
   } catch {}
   // Default crop for Krillion's centered prompt panel in a shared browser tab.
   // Users can play without selecting an area or switching back to the helper tab.
-  return { x: 0.04, y: 0.04, w: 0.92, h: 0.90 };
+  return { x: 0, y: 0, w: 1, h: 1 }; // whole shared tab
 }
 function thumb() {
   if (!vid.videoWidth) return null;
@@ -406,7 +405,7 @@ function autoSolve() {
   }
   lastSolve = Date.now();
   const b64 = fastImageData();
-  if (b64) solve(b64);
+  if (b64) solve(b64, true);
   else setStatus('Could not capture the question area. Stop sharing and share the Krillion tab again.', true);
 }
 function rebase() { setTimeout(() => { base = prev = thumb(); }, 500); }
