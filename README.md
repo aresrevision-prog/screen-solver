@@ -13,7 +13,8 @@ The extension runs directly on the Krillion tab, captures that tab, and sends th
 5. Choose **Load unpacked** and select the unzipped `screen-solver/extension` folder (the folder containing `manifest.json`).
 6. Open or reload the Krillion tab.
 7. Click the screen-solver extension icon. Paste your Gemini API key and press **Start**.
-8. Choose **Krillion**, then press **Suggest answers**. Each suggested answer has its own **Copy** button.
+8. Choose **Krillion**, then press **Suggest answers**. The top answer (★, green) is the rarest pick and is typed straight into Krillion's answer box — just press Enter. The two below are backups, each with **Use** and **Copy** buttons.
+9. Tick **Auto-read each new question** to have it solve and fill every new prompt by itself (one Gemini call per question).
 
 The extension key is stored in Chrome extension storage, separately from the website's saved key.
 

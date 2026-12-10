@@ -53,7 +53,10 @@ async function ask({ b64, pageText, mode, note }) {
   const deadline = Date.now() + 17000;
   const task = mode === 'general'
     ? 'Read the screenshot and page text. Answer the visible question accurately. Put the answer first and give one short reason. Follow all restrictions; do not invent facts.'
-    : 'You are helping with the Krillion rare-answer game. Identify the CURRENT active question and every restriction from the screenshot and page text. Ignore menus, results screens, and loading states. If there is no active question, reply exactly WAITING_FOR_QUESTION. Otherwise provide up to THREE specific, factually correct answers that satisfy every restriction, ranked by likely rarity. Prefer less-obvious but defensible answers over common obvious ones. Do not stretch facts or invent answers. Output only the answers, one per line, no numbering, no explanations. If no answer is defensible, reply exactly No confident rare valid answer. You cannot access Krillion\'s hidden accepted-answer list or actual rarity scores, so rarity is an estimate.';
+    : 'You are playing Krillion, a rare-answer trivia game. Answer sets are built from dictionaries, encyclopedias and similar sources; the rarer an ACCEPTED answer, the more points, but an unaccepted answer scores 0. ' +
+      'Step 1: Read the CURRENT active prompt exactly (e.g. "Name a pasta dish") plus every restriction (starts with a letter, country, era, etc.) from the screenshot and page text. Ignore menus, results, previous answers and loading screens. If no prompt is active, reply exactly WAITING_FOR_QUESTION. ' +
+      'Step 2: Think of many valid answers and pick the most obscure one that is still definitely correct and documented (has its own encyclopedia/dictionary entry, standard spelling). Avoid anything popular or that most people would think of. Avoid answers already shown on screen. ' +
+      'Output exactly 3 lines and nothing else: line 1 = your single best rarest answer, lines 2-3 = slightly less obscure but still uncommon backups. Just the answer text in its most standard spelling: no numbering, quotes, explanations or extra words.';
   const parts = [{ text:
     task + (note ? '\nExtra instruction: ' + note : '') +
     (pageText ? '\n\n--- VISIBLE PAGE TEXT ---\n' + pageText : '') }];
@@ -67,7 +70,7 @@ async function ask({ b64, pageText, mode, note }) {
     try {
       const res = await fetch(`${API}/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(key)}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0.15, maxOutputTokens: 160 } }),
+        body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0.15, maxOutputTokens: 400 } }),
         signal: AbortSignal.timeout(Math.min(remaining, 8500))
       });
       const j = await res.json().catch(() => ({}));

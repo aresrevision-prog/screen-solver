@@ -27,6 +27,8 @@
     code { background: #2a2e38; padding: 0 4px; border-radius: 4px; }
     a { color: #7aa7ff; cursor: pointer; }
     [hidden] { display: none !important; }
+    .chk { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; color: #c8cede; cursor: pointer; }
+    .chk input { width: auto; margin: 0; }
   </style>
   <button id="bubble" title="screen-solver (Alt+S)">?</button>
   <div id="panel" hidden>
@@ -41,6 +43,8 @@
       <div id="main" hidden>
         <div class="row"><button id="mSolve">Krillion</button><button id="mMark" class="alt">General</button></div>
         <div class="row"><button id="go">Suggest answers</button><button id="area" class="alt">Select area</button></div>
+        <label class="chk"><input type="checkbox" id="auto"> Auto-read each new question</label>
+        <label class="chk"><input type="checkbox" id="fill" checked> Type rarest answer into the box</label>
         <input id="note" placeholder="Optional: e.g. 'only Q3' or 'explain simply'">
         <div id="status"></div>
         <div id="out"></div>
@@ -65,20 +69,24 @@
     lastText = text;
     const out = $('out'); out.replaceChildren();
     const lines = text.split(/\n+/).map(s => s.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').trim()).filter(Boolean);
-    for (const answer of lines) {
+    lines.forEach((answer, i) => {
       const row = document.createElement('div');
-      row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:8px;margin:6px 0;background:#252a34;border-radius:8px';
+      row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:8px;margin:6px 0;border-radius:8px;background:' + (i === 0 && mode === 'krillion' ? '#2b3d2b;border:1px solid #4caf50' : '#252a34');
       const label = document.createElement('span');
       label.style.cssText = 'flex:1;min-width:0;overflow-wrap:anywhere;font-size:15px;font-weight:650';
-      label.textContent = answer.replace(/^\*\*(.*)\*\*$/, '$1');
+      answer = answer.replace(/^\*\*(.*)\*\*$/, '$1').replace(/^["']|["']$/g, '');
+      label.textContent = (i === 0 && mode === 'krillion' ? '★ ' : '') + answer;
+      const use = document.createElement('button'); use.textContent = 'Use';
+      use.style.cssText = 'flex:0 0 auto;padding:6px 10px';
+      use.onclick = () => setStatus(fillBox(answer) ? 'Typed: ' + answer + ' — press Enter.' : 'No answer box found.', false);
       const btn = document.createElement('button'); btn.textContent = 'Copy';
       btn.style.cssText = 'flex:0 0 auto;padding:6px 10px;background:#343b49';
       btn.onclick = async () => {
         try { await navigator.clipboard.writeText(answer); btn.textContent = 'Copied'; setStatus('Copied: ' + answer); }
         catch { setStatus('Clipboard access was blocked by the browser.', true); }
       };
-      row.append(label, btn); out.append(row);
-    }
+      row.append(label, use, btn); out.append(row);
+    });
     $('copy').hidden = true;
   }
 
@@ -151,6 +159,43 @@
     return t.slice(0, 60000);
   }
 
+  // Find the game's answer box and type into it (works with React-style inputs)
+  function findBox() {
+    const ok = el => el && !host.contains(el) && el.offsetParent !== null && !el.disabled && !el.readOnly &&
+      (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(text|search|)$/.test(el.type)) || el.isContentEditable);
+    const a = document.activeElement;
+    if (ok(a)) return a;
+    return [...document.querySelectorAll('input, textarea, [contenteditable="true"]')].find(ok) || null;
+  }
+  function fillBox(v) {
+    const el = findBox(); if (!el) return false;
+    el.focus();
+    if (el.isContentEditable) el.textContent = v;
+    else {
+      const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, v);
+    }
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  }
+
+  // Auto mode: when the question text changes and an answer box is showing, solve once
+  let lastSig = '', sigTimer = null;
+  const sig = () => (document.body?.innerText || '').replace(/\d+/g, '').replace(/\s+/g, ' ').slice(0, 3000);
+  new MutationObserver(() => {
+    if (!$('auto').checked || mode !== 'krillion' || $('main').hidden) return;
+    if (sigTimer) return; // throttle, so a ticking timer can't keep postponing it
+    sigTimer = setTimeout(() => {
+      sigTimer = null;
+      const s = sig();
+      if (s === lastSig || busyNow || !findBox()) return;
+      lastSig = s; run(null);
+    }, 500);
+  }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+  $('auto').onchange = () => { store.set({ auto: $('auto').checked }); if ($('auto').checked) lastSig = ''; };
+  $('fill').onchange = () => store.set({ fill: $('fill').checked });
+
   const frame = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 60))));
 
   async function run(rect) {
@@ -165,7 +210,11 @@
     busy(false);
     if (r.error) return setStatus(r.error, true);
     if (r.text === 'WAITING_FOR_QUESTION') { $('out').replaceChildren(); $('copy').hidden = true; return setStatus('No active Krillion question detected. Waiting for the question screen.'); }
-    render(r.text); store.set({ last: r.text }); setStatus('Done.');
+    render(r.text); store.set({ last: r.text });
+    const best = $('out').querySelector('span')?.textContent.replace(/^★ /, '');
+    if (mode === 'krillion' && best && $('fill').checked && fillBox(best)) setStatus('Typed rarest answer: ' + best + ' — press Enter.');
+    else setStatus('Done.');
+    lastSig = sig();
   }
   $('go').onclick = () => run(null);
 
@@ -199,5 +248,8 @@
 
   $('copy').onclick = () => navigator.clipboard.writeText(lastText).then(() => setStatus('Copied.'), () => setStatus('Copy blocked on this page.', true));
 
-  store.get(['mode', 'last']).then(({ mode: m, last }) => { setMode(m || 'krillion'); if (last) render(last); });
+  store.get(['mode', 'last', 'auto', 'fill']).then(({ mode: m, last, auto, fill }) => {
+    setMode(m || 'krillion'); if (last) render(last);
+    $('auto').checked = !!auto; $('fill').checked = fill !== false;
+  });
 })();
