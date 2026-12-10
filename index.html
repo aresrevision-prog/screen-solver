@@ -21,11 +21,11 @@
   textarea { height: 48px; resize: vertical; margin-bottom: 8px; }
   #status { color: #9aa3b5; min-height: 20px; margin: 6px 0; }
   #status.err { color: #ff7a7a; }
-  #out { background: #1d2028; border: 1px solid #343b49; border-radius: 8px; padding: 12px; word-wrap: break-word; max-height: 112px; overflow-y: auto; font-size: 16px; font-weight: 650; }
+  #out { background: #1d2028; border: 1px solid #343b49; border-radius: 8px; padding: 12px; word-wrap: break-word; max-height: 210px; overflow-y: auto; font-size: 16px; font-weight: 650; }
   #answerLabel { font-size: 11px; letter-spacing: .12em; }
   #main { min-height: 100vh; }
   #out:empty { display: block; min-height: 48px; }
-  #out:empty::before { content: "Waiting for a new Krillion question…"; color: #737d90; font-size: 12px; font-weight: 400; }
+  #out:empty::before { content: "Press Suggest answer when a question shows"; color: #737d90; font-size: 12px; font-weight: 400; }
   .answer-list { display: flex; flex-direction: column; gap: 7px; }
   .answer-item { display: flex; align-items: center; gap: 8px; background: #1d2028; border: 1px solid #343b49; border-radius: 8px; padding: 9px; }
   .answer-text { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 16px; font-weight: 650; }
@@ -326,6 +326,8 @@ async function solve(b64, isAuto) {
     }
     store.set('last', answer);
     render(answer);
+    const best = answer.split(/\n+/).map(l => l.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').replace(/^\*\*(.*)\*\*$/, '$1').replace(/^["']|["']$/g, '').trim()).find(Boolean);
+    if (mode === 'krillion' && best) navigator.clipboard.writeText(best).then(() => setStatus('Copied: ' + best + ' — paste it into Krillion.')).catch(() => {});
     setStatus(auto ? 'Answer ready. Watching for the next question…' : 'Answer ready.');
     if (auto) {
       const current = thumb();
@@ -346,15 +348,28 @@ async function solve(b64, isAuto) {
 
 // Floating always-on-top window (Document Picture-in-Picture)
 let pip = null;
+// In the small floating window, put the answer button, status and answers at the top
+function pipLayout(on) {
+  const row = id => $(id).closest('.row');
+  const order = [[row('whole'), 1], [row('auto'), 2], [$('status'), 3], [$('answerLabel'), 4], [$('out'), 5], [$('feedPanel'), 6]];
+  [...$('main').children].forEach(el => el.style.order = on ? 9 : '');
+  order.forEach(([el, n]) => el.style.order = on ? n : '');
+  $('answerLabel').style.marginTop = on ? '6px' : '';
+  $('main').style.minHeight = on ? 'auto' : '100vh';
+  $('feedPreview').style.maxHeight = on ? '90px' : '180px';
+  $('note').style.display = $('mSolve').closest('.row').style.display = on ? 'none' : '';
+}
 $('pop').onclick = async () => {
   if (pip) return pip.close();
   if (!('documentPictureInPicture' in window)) return setStatus('Floating window needs Chrome 116+.', true);
   try {
-    pip = await documentPictureInPicture.requestWindow({ width: 320, height: 440 });
+    pip = await documentPictureInPicture.requestWindow({ width: 340, height: 560 });
     document.querySelectorAll('style').forEach(st => pip.document.head.appendChild(st.cloneNode(true)));
     pip.document.body.appendChild($('main'));
+    pipLayout(true);
     $('pop').textContent = 'Dock back';
     pip.addEventListener('pagehide', () => {
+      pipLayout(false);
       document.body.insertBefore($('main'), $('vid'));
       $('pop').textContent = 'Float on top'; pip = null;
     });
