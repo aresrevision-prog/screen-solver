@@ -337,7 +337,7 @@ async function solve(b64, isAuto) {
     setStatus(auto ? 'Answer ready. Watching for the next question…' : 'Answer ready.');
     if (auto) {
       const current = thumb();
-      if (current && base && diff(current, base) > 2.2) {
+      if (current && base && diff(current, base) > 4) {
         base = prev = current;
         setTimeout(autoSolve, 250);
       } else rebase();
@@ -425,6 +425,7 @@ function autoSolve() {
     return;
   }
   lastSolve = Date.now();
+  base = prev = thumb(); // remember the screen being solved
   const b64 = fastImageData();
   if (b64) solve(b64, true);
   else setStatus('Could not capture the question area. Stop sharing and share the Krillion tab again.', true);
