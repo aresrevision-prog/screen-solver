@@ -56,6 +56,12 @@
   <div class="row"><button id="whole" disabled>Suggest answer now</button></div>
   <div class="row"><button id="auto" class="alt">Auto: OFF</button></div>
   <div id="status">Press Share screen, choose your full screen, then switch to Krillion. Use Auto to watch for each prompt.</div>
+  <div id="feedPanel" style="display:none;margin:8px 0;padding:8px;background:#1d2028;border:1px solid #343b49;border-radius:8px">
+    <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#9aa3b5;margin-bottom:6px">
+      <span id="feedState">SCREEN FEED: WAITING</span><span id="feedSize"></span>
+    </div>
+    <canvas id="feedPreview" width="320" height="180" style="display:block;width:100%;max-height:180px;object-fit:contain;background:#08090c;border-radius:5px"></canvas>
+  </div>
   <div class="row" style="margin-top:6px"><button id="copy" class="alt" hidden>Copy answer</button><button id="clear" class="alt">Clear</button></div>
 
   <div class="row" style="margin-top:14px"><button id="testKey" class="alt">Test API key</button><button id="changeKey" class="alt">Change API key</button></div>
@@ -123,9 +129,14 @@ $('share').onclick = async () => {
   try {
     stream = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: 'monitor' }, audio: false });
     vid.srcObject = stream; await vid.play();
+    $('feedPanel').style.display = 'block';
+    $('feedState').textContent = 'SCREEN FEED: CONNECTED';
+    $('feedSize').textContent = vid.videoWidth + ' × ' + vid.videoHeight;
+    drawFeedPreview();
     stream.getVideoTracks()[0].onended = () => {
       stream = null; vid.srcObject = null; auto = false; $('auto').textContent = 'Auto: OFF'; $('auto').className = 'alt';
       $('share').textContent = 'Share screen'; $('share').className = 'alt'; busy(false);
+      $('feedPanel').style.display = 'none';
       setStatus('Screen sharing stopped.');
     };
     $('share').textContent = 'Stop sharing'; $('share').className = 'live'; busy(false);
@@ -139,9 +150,18 @@ function grab() {
   cv.getContext('2d').drawImage(vid, 0, 0);
   return true;
 }
+function drawFeedPreview() {
+  if (!stream || !vid.videoWidth) return;
+  const preview = $('feedPreview');
+  preview.getContext('2d').drawImage(vid, 0, 0, preview.width, preview.height);
+  $('feedSize').textContent = vid.videoWidth + ' × ' + vid.videoHeight;
+}
 
 $('whole').onclick = () => {
   if (!stream) { setStatus('Click Share screen and select the Krillion tab first.', true); return; }
+  if (!vid.videoWidth || !vid.videoHeight) { setStatus('Screen share exists, but no video frames are arriving. Stop sharing and share the Krillion tab again.', true); return; }
+  drawFeedPreview();
+  setStatus('Screenshot captured (' + vid.videoWidth + ' × ' + vid.videoHeight + '). Sending it to Gemini…');
   const data = fastImageData();
   if (data) solve(data);
   else setStatus('Could not capture the question area. Try sharing the Krillion tab again.', true);
@@ -386,6 +406,7 @@ function rebase() { setTimeout(() => { base = prev = thumb(); }, 500); }
 // Poll quickly and require only a short stable frame window; 2s polling + 10s cooldown
 // could waste a large part of Krillion's countdown.
 setInterval(() => {
+  if (stream && vid.videoWidth) drawFeedPreview();
   if (!auto || !stream || solving) return;
   const t = thumb(); if (!t) return;
   if (!base) { base = prev = t; return; }
@@ -398,7 +419,7 @@ $('auto').onclick = async () => {
   $('auto').textContent = 'Auto: ' + (auto ? 'ON' : 'OFF'); $('auto').className = auto ? 'live' : 'alt';
   if (!auto) return setStatus('Auto off.');
   if (!stream) { await $('share').onclick(); if (!stream) { auto = false; $('auto').textContent = 'Auto: OFF'; $('auto').className = 'alt'; return; } }
-  setStatus('Auto on: checking the Krillion question box now, then watching for new prompts…');
+  setStatus('Screen feed connected. Sending a fresh screenshot to Gemini now…');
   base = prev = thumb();
   autoSolve();
 };
