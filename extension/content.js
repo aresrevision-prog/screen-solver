@@ -76,6 +76,7 @@
       label.style.cssText = 'flex:1;min-width:0;overflow-wrap:anywhere;font-size:15px;font-weight:650';
       answer = answer.replace(/^\*\*(.*)\*\*$/, '$1').replace(/^["']|["']$/g, '');
       label.textContent = (i === 0 && mode === 'krillion' ? '★ ' : '') + answer;
+      label.style.cursor = 'pointer'; label.title = 'Click to copy'; label.onclick = () => btn.click();
       const use = document.createElement('button'); use.textContent = 'Use';
       use.style.cssText = 'flex:0 0 auto;padding:6px 10px';
       use.onclick = () => setStatus(fillBox(answer) ? 'Typed: ' + answer + ' — press Enter.' : 'No answer box found.', false);
@@ -212,8 +213,10 @@
     if (r.text === 'WAITING_FOR_QUESTION') { $('out').replaceChildren(); $('copy').hidden = true; return setStatus('No active Krillion question detected. Waiting for the question screen.'); }
     render(r.text); store.set({ last: r.text });
     const best = $('out').querySelector('span')?.textContent.replace(/^★ /, '');
+    let copied = false;
+    if (best) try { await navigator.clipboard.writeText(best); copied = true; } catch {}
     if (mode === 'krillion' && best && $('fill').checked && fillBox(best)) setStatus('Typed rarest answer: ' + best + ' — press Enter.');
-    else setStatus('Done.');
+    else setStatus(copied ? 'Copied: ' + best + ' — paste it in.' : 'Done.');
     lastSig = sig();
   }
   $('go').onclick = () => run(null);

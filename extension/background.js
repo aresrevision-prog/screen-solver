@@ -24,7 +24,7 @@ async function findModels(key) {
   const j = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(j.error?.message || 'HTTP ' + res.status);
   const ok = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent')).map(m => m.name.replace('models/', ''));
-  const rank = m => m === 'gemini-3.5-flash-lite' ? 0 : /^gemini-3.*flash-lite/.test(m) ? 1 : /^gemini-3.*flash/.test(m) ? 2 : /^gemini-2\\.5.*flash-lite/.test(m) ? 3 : /^gemini-2\\.5-flash/.test(m) ? 4 : /^gemini-2\\.0.*flash-lite/.test(m) ? 5 : /^gemini-2\\.0-flash/.test(m) ? 6 : 7;
+  const rank = m => m === 'gemini-3.5-flash-lite' ? 0 : /^gemini-3.*flash-lite/.test(m) ? 1 : /^gemini-3.*flash/.test(m) ? 2 : /^gemini-2\.5.*flash-lite/.test(m) ? 3 : /^gemini-2\.5-flash/.test(m) ? 4 : /^gemini-2\.0.*flash-lite/.test(m) ? 5 : /^gemini-2\.0-flash/.test(m) ? 6 : 7;
   const all = ok.filter(m => /flash/i.test(m) && !/(tts|image|audio|live|embedding|thinking|robotics)/i.test(m)).sort((a,b) => rank(a)-rank(b) || a.localeCompare(b));
   if (!all.length) throw new Error('No usable models on this key.');
   await chrome.storage.local.set({ key, models: all });
@@ -32,19 +32,27 @@ async function findModels(key) {
 }
 
 async function capture(tab, rect, vw) {
-  const url = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
-  if (!rect) return url.split(',')[1];
+  const url = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 80 });
   const bmp = await createImageBitmap(await (await fetch(url)).blob());
   const s = bmp.width / vw;
-  const x = Math.round(rect.x * s), y = Math.round(rect.y * s);
-  const w = Math.max(1, Math.min(Math.round(rect.w * s), bmp.width - x));
-  const h = Math.max(1, Math.min(Math.round(rect.h * s), bmp.height - y));
-  const c = new OffscreenCanvas(w, h);
-  c.getContext('2d').drawImage(bmp, x, y, w, h, 0, 0, w, h);
-  const buf = new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
+  const r = rect || { x: 0, y: 0, w: vw, h: bmp.height / s };
+  const x = Math.round(r.x * s), y = Math.round(r.y * s);
+  const w = Math.max(1, Math.min(Math.round(r.w * s), bmp.width - x));
+  const h = Math.max(1, Math.min(Math.round(r.h * s), bmp.height - y));
+  const k = Math.min(1, 1280 / w); // small image = faster upload and reply
+  const c = new OffscreenCanvas(Math.round(w * k), Math.round(h * k));
+  c.getContext('2d').drawImage(bmp, x, y, w, h, 0, 0, c.width, c.height);
+  const buf = new Uint8Array(await (await c.convertToBlob({ type: 'image/jpeg', quality: 0.8 })).arrayBuffer());
   let str = '';
   for (let i = 0; i < buf.length; i += 0x8000) str += String.fromCharCode(...buf.subarray(i, i + 0x8000));
   return btoa(str);
+}
+
+// No slow 'thinking' where the model allows turning it off
+function fastConfig(m) {
+  const g = { temperature: 0.15, maxOutputTokens: 400 };
+  if (/^gemini-2\.5-flash(?!-lite)/.test(m)) g.thinkingConfig = { thinkingBudget: 0 };
+  return g;
 }
 
 async function ask({ b64, pageText, mode, note }) {
@@ -60,7 +68,7 @@ async function ask({ b64, pageText, mode, note }) {
   const parts = [{ text:
     task + (note ? '\nExtra instruction: ' + note : '') +
     (pageText ? '\n\n--- VISIBLE PAGE TEXT ---\n' + pageText : '') }];
-  if (b64) parts.push({ inline_data: { mime_type: 'image/png', data: b64 } });
+  if (b64) parts.push({ inline_data: { mime_type: 'image/jpeg', data: b64 } });
 
   let lastErr;
   const candidates = models && models.length ? models : PREFERRED;
@@ -70,7 +78,7 @@ async function ask({ b64, pageText, mode, note }) {
     try {
       const res = await fetch(`${API}/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(key)}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0.15, maxOutputTokens: 400 } }),
+        body: JSON.stringify({ contents: [{ parts }], generationConfig: fastConfig(m) }),
         signal: AbortSignal.timeout(Math.min(remaining, 8500))
       });
       const j = await res.json().catch(() => ({}));

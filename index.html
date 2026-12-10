@@ -93,12 +93,15 @@ function render(text) {
   const list = document.createElement('div');
   list.className = 'answer-list';
   const lines = text.split(/\n+/).map(line => line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').trim()).filter(Boolean);
-  for (const answer of lines) {
+  lines.forEach((answer, i) => {
+    answer = answer.replace(/^\*\*(.*)\*\*$/, '$1').replace(/^["']|["']$/g, '');
     const item = document.createElement('div');
     item.className = 'answer-item';
     const label = document.createElement('div');
     label.className = 'answer-text';
-    label.textContent = answer.replace(/^\*\*(.*)\*\*$/, '$1');
+    const best = i === 0 && mode === 'krillion';
+    if (best) item.style.cssText = 'background:#2b3d2b;border:1px solid #4caf50';
+    label.textContent = (best ? '★ ' : '') + answer;
     const copy = document.createElement('button');
     copy.className = 'answer-copy';
     copy.type = 'button';
@@ -114,7 +117,7 @@ function render(text) {
     };
     item.append(label, copy);
     list.append(item);
-  }
+  });
   out.append(list);
   $('copy').hidden = true;
   out.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -227,7 +230,7 @@ async function callModel(key, model, prompt, b64) {
   if (b64) parts.push({ inline_data: { mime_type: 'image/jpeg', data: b64 } });
   const j = await apiJson(`${API}/${encodeURIComponent(model)}:generateContent`, key, {
     contents: [{ parts }],
-    generationConfig: { temperature: 0.1, maxOutputTokens: 140 }
+    generationConfig: Object.assign({ temperature: 0.1, maxOutputTokens: 400 }, /^gemini-2\.5-flash(?!-lite)/.test(model) ? { thinkingConfig: { thinkingBudget: 0 } } : {})
   });
   const candidate = j.candidates?.[0];
   const answer = (candidate?.content?.parts || []).map(p => p.text || '').join('').trim();
@@ -268,8 +271,8 @@ async function solve(b64) {
   try {
     const prompt = (mode === 'general'
       ? 'Read the screenshot and answer the visible question accurately. Give the answer first, then one short reason. Follow every restriction; do not invent facts.'
-      : 'Inspect the entire shared game screen, locate the active Krillion question wherever it appears, and read its wording and restrictions. Only reply WAITING_FOR_QUESTION if the screen clearly shows a results/menu/loading screen or genuinely has no active question. Otherwise give up to THREE factually correct, less-obvious answers ranked by likely rarity. Avoid common obvious answers, but exact fit and acceptance matter more than obscurity. Follow every visible restriction. Do not invent or stretch answers. Output answers only, one per line, no explanations. If no defensible rare answer exists, reply exactly: No confident rare valid answer. Krillion hidden accepted answers and rarity scores are unavailable, so rarity is an estimate.') +
-      (note() ? '\\nExtra instruction: ' + note() : '');
+      : 'You are playing Krillion, a rare-answer trivia game. Accepted answers come from dictionaries, encyclopedias and similar sources; rarer accepted answers score more, but an unaccepted answer scores 0. Read the CURRENT active prompt and every restriction from the screenshot, wherever it appears; ignore menus, results, previous answers and loading screens. Only reply WAITING_FOR_QUESTION if there is clearly no active prompt. Think of many valid answers and pick the most obscure one that is still definitely correct and documented (own encyclopedia/dictionary entry, standard spelling). Avoid anything popular or already shown on screen. Output exactly 3 lines and nothing else: line 1 = your single best rarest answer, lines 2-3 = slightly less obscure backups. Answer text only: no numbering, quotes or explanations.') +
+      (note() ? '\nExtra instruction: ' + note() : '');
 
     let models = [];
     try { models = JSON.parse(store.get('models') || '[]'); } catch {}
